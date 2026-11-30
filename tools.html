@@ -1,0 +1,415 @@
+﻿
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="UTF-8" />
+        <title>little boy game</title>
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+        <!-- 公共样式 + 蓝色主题变量 -->
+        <link rel="stylesheet" href="style.css">
+        <style>
+        /* 核心代码：隐藏滚动条但保留滑动功能 */
+        ::-webkit-scrollbar { display: none; }
+        html { scrollbar-width: none; }
+        body { -ms-overflow-style: none; }
+
+        #left {
+            width: 130px;
+            /* 【修】原来 height:100vh 又 top:60px，会超出视口 60px */
+            position: fixed;
+            top: 60px;
+            left: 0px;
+            bottom: 0px;
+            color: #e6e6e6;
+            background-color: #d7d7d77c;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            overflow-y: auto;
+        }
+        #cad{
+            width: 130px;
+            height: 60px;
+            background-color: #E5E5E5;
+            border-radius: 10px;
+            text-align: center;
+            line-height: 60px;
+            transition: all 0.1s ease;
+            cursor: pointer;
+            color: #000000;
+            border-color: #ffffff00;
+        }
+        #cad:hover{ background-color: #c0c0c0; }
+
+        #cadI{
+            width: 130px;
+            height: 60px;
+            background-color: #8f8f8f99;
+            border-radius: 10px;
+            text-align: center;
+            line-height: 60px;
+            color: #000000;
+            border-color: #ffffff00;
+        }
+
+        /* 【修】button 里的 h1 默认 32px 还带 margin，会撑破 60px 的按钮 */
+        #cad h1, #cadI h1 {
+            margin: 0;
+            font-size: 16px;
+            font-weight: bold;
+            line-height: 60px;
+        }
+
+        #right{
+            width: calc(100% - 130px);
+            /* 【修】原来 height:100vh 配 top:60px，底部会超出视口 60px，输入区被裁掉 */
+            position: fixed;
+            top: 60px;
+            left: 130px;
+            bottom: 0px;
+            background-color: #ececec;
+            color: #0a2123;
+        }
+
+        /* 【修】输入区：贴底固定，不再和 #chat 重叠 */
+        #down{
+            width: 100%;
+            height: 140px;
+            background-color: #ffffff;
+            padding: 10px;
+            position: absolute;
+            bottom: 0px;
+            left: 0px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 10px;
+        }
+        #down form{
+            display: flex;
+            gap: 10px;
+            width: 100%;
+            align-items: flex-end;
+        }
+        #inputline{
+            flex: 1;                /* 【修】原来 width:80% 配 padding 会溢出 */
+            height: 80px;           /* 约 3 行，超出后框内滚动 */
+            background-color: #f0f0f0;
+            border-radius: 10px;
+            padding: 8px 10px;
+            border: 1px solid #d0d0d0;
+            outline: none;
+            box-sizing: border-box;
+            font-size: 14px;
+            line-height: 20px;
+            color: #000000;
+            resize: none;           /* 禁止拖拽改变大小 */
+            font-family: inherit;
+            display: block;
+            overflow-y: auto;
+        }
+        #inputbutn{
+            width: 90px;
+            height: 40px;
+            background-color: #f0f0f0;
+            border-radius: 10px;
+            cursor: pointer;
+            color: #000000;
+            font-size: 14px;
+            transition: background-color, color 0.3s ease;
+            border: 1px solid #d0d0d0;
+            flex: 0 0 auto;
+        }
+        #inputbutn:hover{ background-color: #727272; color: #ffffff; }
+        #inputbutn p{ margin: 0; }
+
+        /* 【修】#chat 原来 height:80% + bottom:10px 互相冲突，
+           且会被 #down 盖住。改为 top 到底部输入区之间自动撑满 */
+        #chat {
+            width: 100%;
+            background-color: #f7f7f7;
+            padding: 10px;
+            position: absolute;
+            top: 0px;
+            left: 0px;
+            right: 0px;
+            bottom: 140px;           /* 与 #down 高度一致，留出输入区 */
+            overflow-y: auto;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        /* 气泡基础样式 */
+        .bubble {
+            max-width: 70%;
+            padding: 10px 15px;
+            border-radius: 12px;
+            position: relative;
+            font-size: 14px;
+            line-height: 1.5;
+            word-wrap: break-word;
+            white-space: pre-wrap;  /* 保留换行，多行输入才能正常显示 */
+            animation: popIn 0.3s ease;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            flex: 0 0 auto;         /* 【修】防止被 flex 容器压缩 */
+        }
+        .bubble.user {
+            align-self: flex-end;
+            background-color: #4a90e2;
+            color: #ffffff;
+            border-bottom-right-radius: 0;
+        }
+        .bubble.system {
+            align-self: flex-start;
+            background-color: #ffffff;
+            color: #333333;
+            border-bottom-left-radius: 0;
+        }
+
+        /* 小三角箭头 */
+        .bubble.user::after {
+            display: none;
+                   }
+        .bubble.system::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: -10px;
+            border-width: 0 10px 10px 0;
+            border-style: solid;
+            border-color: transparent transparent #ffffff transparent;
+        }
+
+        /* 删除按钮 */
+        .delete-btn {
+            position: absolute;
+            top: -8px;
+            right: -8px;
+            background: #ff4d4d;
+            color: white;
+            border: none;
+            border-radius: 50%;
+            width: 18px;
+            height: 18px;
+            font-size: 12px;
+            line-height: 18px;
+            text-align: center;
+            cursor: pointer;
+            opacity: 0;
+            transition: opacity 0.2s;
+            padding: 0;
+        }
+        .bubble:hover .delete-btn { opacity: 1; }
+
+        @keyframes popIn {
+            from { transform: scale(0.8); opacity: 0; }
+            to   { transform: scale(1);   opacity: 1; }
+        }
+        </style>
+    </head>
+
+    <body class="preload">
+        <!-- 装饰 -->
+        <div class="deco-blob deco-blob--a" id="decoBlobA"></div>
+        <div class="deco-blob deco-blob--b" id="decoBlobB"></div>
+
+        <!-- 顶栏 -->
+        <div class="top-nav">
+            <div class="logo">
+                <img src="logo.png" alt="Logo">
+                <span>LBAG</span>
+            </div>
+        </div>
+
+        <div id="left">
+            <button id="cad" type="button" onclick="window.location.href='index.html'">
+                <h1>AI对话</h1>
+            </button>
+            <button id="cadI" type="button" >
+                <h1>工具管理</h1>
+            </button>
+        </div>
+
+        <div id="right">
+            <div id="chat"></div>
+            <div id="down">
+                <form id="chatForm">
+                    <textarea id="inputline" placeholder="请输入问题（Enter 发送，Ctrl+Enter 换行）"></textarea>
+                    <button id="inputbutn" type="submit">
+                        <p>发送</p>
+                    </button>
+                </form>
+            </div>
+        </div>
+        <!-- 【修】删掉了这里多余的一个 </div> -->
+
+        <!-- 入场动画脚本（原样保留） -->
+        <script>
+            (function () {
+                const entry = document.getElementById('entrySwipe');
+                if (!entry) {
+                    document.body.classList.remove('preload');
+                    return;
+                }
+                const SHOW_MS = 420, HOLD_MS = 500, CUT_MS = 420;
+                function shouldPlayEntry() {
+                    try {
+                        if (sessionStorage.getItem('playEntryOnNextLoad') === '1') return true;
+                        if (!sessionStorage.getItem('entryPlayed')) return true;
+                    } catch (e) {}
+                    return false;
+                }
+                function markPlayed() {
+                    try { sessionStorage.setItem('entryPlayed', '1'); sessionStorage.removeItem('playEntryOnNextLoad'); } catch(e){}
+                }
+                function finishEntry() {
+                    entry.style.display = 'none';
+                    entry.classList.remove('show','cut');
+                    entry.setAttribute('aria-hidden','true');
+                    document.body.classList.remove('preload');
+                    markPlayed();
+                }
+                function playEntry() {
+                    entry.style.display = 'flex';
+                    requestAnimationFrame(() => {
+                        const p = entry.querySelector('.panel');
+                        if (p) void p.offsetHeight;
+                        entry.classList.add('show');
+                        entry.setAttribute('aria-hidden','false');
+                    });
+                    setTimeout(() => entry.classList.add('cut'), SHOW_MS + HOLD_MS);
+                    setTimeout(() => finishEntry(), SHOW_MS + HOLD_MS + CUT_MS + 60);
+                }
+                window.addEventListener('pageshow', (e) => {
+                    if (!shouldPlayEntry()) {
+                        document.body.classList.remove('preload');
+                        entry.style.display = 'none';
+                        return;
+                    }
+                    requestAnimationFrame(() => setTimeout(playEntry, 60));
+                }, { once: true });
+            })();
+        </script>
+
+        <!-- 【关键修改】聊天脚本移到 body 末尾，并用 DOMContentLoaded 兜底 -->
+        <script>
+            (function () {
+                // 现在 #chat / #inputline 已经存在于 DOM 中，才能取到
+                const chatContainer = document.getElementById('chat');
+                const chatInput     = document.getElementById('inputline');   // 原来的 id 是 inputline，不是 chat-input
+                const chatForm      = document.getElementById('chatForm');
+
+                if (!chatContainer || !chatInput) return;
+
+                // 1. 动态增加气泡
+                function addMessage(role) {
+                    const text = chatInput.value.trim();
+                    if (!text) return;
+
+                    const bubble = document.createElement('div');
+                    bubble.className = 'bubble ' + role;
+                    bubble.textContent = text;          // 用 textContent 防 XSS
+
+                    
+
+                    chatContainer.appendChild(bubble);
+                    chatInput.value = '';
+                    chatContainer.scrollTop = chatContainer.scrollHeight;
+                }
+                function setMessage(role,text,index) {  // 修改已有消息内容
+                    const bubble = chatContainer.querySelector('.bubble.' + role + ':nth-child(' + (index + 1) + ')');
+                    if (bubble) {
+                        bubble.textContent = text;
+                    }
+                }
+                function getLastMessage(role) {  // 返回该角色最后一条消息在 #chat 中的位置
+                    const bubbles = chatContainer.querySelectorAll('.bubble.' + role);
+                    if (!bubbles.length) return -1;                 // 没有这类气泡
+                    const last = bubbles[bubbles.length - 1];
+                    return Array.prototype.indexOf.call(chatContainer.children, last);
+                }
+
+                // 2. 清空对话
+                function clearChat() { chatContainer.innerHTML = ''; }
+
+
+                // 4. 初始系统消息
+                function systemHello(text) {
+                    const sysMsg = document.createElement('div');
+                    sysMsg.className = 'bubble system';
+                    sysMsg.textContent = text;
+                    //const del = document.createElement('button');
+                    //del.className = 'delete-btn';
+                    //del.type = 'button';
+                    //del.textContent = '12';
+                    //del.addEventListener('click', function () {
+                    //    sysMsg.style.transform = 'scale(0)';
+                    //    sysMsg.style.opacity = '0';
+                    //    setTimeout(function () { sysMsg.remove(); }, 200);
+                    //});
+                    //sysMsg.appendChild(del);
+                    chatContainer.appendChild(sysMsg);
+                }
+                function userHello(text) {
+                    const sysMsg = document.createElement('div');
+                    sysMsg.className = 'bubble user';
+                    sysMsg.textContent = text;
+                    //const del = document.createElement('button');
+                    //del.className = 'delete-btn';
+                    //del.type = 'button';
+                    //del.textContent = '12';
+                    //del.addEventListener('click', function () {
+                    //    sysMsg.style.transform = 'scale(0)';
+                    //    sysMsg.style.opacity = '0';
+                    //    setTimeout(function () { sysMsg.remove(); }, 200);
+                    //});
+                    //sysMsg.appendChild(del);
+                    chatContainer.appendChild(sysMsg);
+                }
+                // 3. 绑定发送：点按钮 + 回车都走同一个函数
+                function sendMessage() {
+                    const text = chatInput.value.trim();
+                    if (!text) return;
+                    addMessage('user');            // 内部会清空输入框，所以 text 必须先存下来
+                    if (!window.pywebview || !window.pywebview.api) {
+                        systemHello('pywebview 未就绪：请用 main.pyw 启动窗口，不要直接用浏览器打开页面。');
+                        return;
+                    }
+                    window.pywebview.api.chat(text).then(function (response) {
+                        systemHello(response);
+                    }).catch(function (err) {
+                        systemHello('请求失败：' + err);
+                    });
+                }
+                chatForm.addEventListener('submit', function (e) {
+                    e.preventDefault();          // 【关键】阻止表单提交导致页面刷新
+                    sendMessage();
+                });
+                chatInput.addEventListener('keydown', function (e) {
+                    if (e.key !== 'Enter' || e.isComposing) return;   // 输入法选词时交给输入法处理
+                    if (e.ctrlKey || e.metaKey) {
+                        // Ctrl+Enter：自己插入换行（浏览器默认不一定给换行）
+                        e.preventDefault();
+                        chatInput.setRangeText('\n', chatInput.selectionStart, chatInput.selectionEnd, 'end');
+                        return;
+                    }
+                    e.preventDefault();          // 单独 Enter：发送
+                    sendMessage();
+                });
+
+                
+                //systemHello('对话系统已就。');
+                 
+                
+
+                // 暴露给外部（比如 AI 回复时调用）
+                window.addMessage = addMessage;
+                window.clearChat = clearChat;
+            })();
+        </script>
+    </body>
+</html>
