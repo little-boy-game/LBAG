@@ -1,8 +1,14 @@
-import os
 import sys
 
-# Windows 控制台默认 GBK(936)，print 含 emoji 的文本会抛 UnicodeEncodeError
-os.system("chcp 65001 >nul")
+# Windows 控制台默认 GBK(936)，print 含 emoji 的文本会抛 UnicodeEncodeError。
+# 这里用 ctypes 直接改当前控制台的代码页，不要用 os.system("chcp ...")——那会新开一个 cmd 进程，导致启动时闪一下黑窗。
+try:
+    import ctypes
+    ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+    ctypes.windll.kernel32.SetConsoleCP(65001)
+except Exception:
+    pass      # 没有控制台（pythonw 双击启动）或非 Windows 时直接跳过
+
 if sys.stdout is not None:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 if sys.stderr is not None:
@@ -11,7 +17,9 @@ if sys.stderr is not None:
 import webview
 import random
 import string
+import threading
 import uuid
+import json
 from AI import AI
 ai = AI()
 messages = [
@@ -30,27 +38,52 @@ def _print(text):
 
 # 1. 定义一个 API 类，用于暴露给前端 JavaScript 调用的 Python 方法
 class Api:
+    def __init__(self):
+        self.window = None      # 由 __main__ 里的 create_window 注入，用于往页面推数据
+
     def generate_uuid(self):
         """前端点击按钮时，调用此方法生成 UUID"""
         
         return str(uuid.uuid4())
 
-    def process_data(self, text):
-        """接收前端传来的数据，处理后返回"""
-        _print(f"🐍 Python 接收到前端数据: {text}")
-        # 这里可以执行你的业务逻辑，比如存入数据库、操作文件等
-        return f"🐍 Python 处理完毕: {text[::-1]}" # 示例：将字符串反转返回
-    
-    def chat(self,text):
-        global ai
-        messages.append({"role": "user", "content": text})
+    def _push(self, kind, piece):
+        """把流式分片推给前端；窗口未创建或页面已关闭时静默忽略"""
+        if self.window is None:
+            return
+        try:
+            # json.dumps 负责转义引号/换行/emoji，拼出来的才是合法 JS 字面量
+            self.window.evaluate_js(
+                "window.chatStreamChunk(%s, %s)" % (json.dumps(kind), json.dumps(piece))
+            )
+        except Exception:
+            pass
 
-        c = ai.chat(messages)
-        
-        messages.append({"role": "assistant", "content": c})
-        _print(c)
-        """前端点击按钮时，调用此方法与 AI 交互"""
-        return c
+    def chat_data(self, text):
+        global ai
+        content = ""
+        try:
+            # chat_stream 内部会自己把 text 作为 user 消息拼进 messages，
+            # 所以这里不能再往全局 messages 里 append，否则同一个问题会发两遍
+            for kind, data in ai.chat_stream(text, messages):
+                if kind == "reasoning":
+                    self._push("reasoning", data)      # 思考过程，前端可选择显示
+                elif kind == "content":
+                    content += data
+                    self._push("content", data)        # 正文逐字推给前端
+                elif kind == "usage":
+                    _print("用量: %s" % data)
+            messages.append({"role": "user", "content": text})
+            messages.append({"role": "assistant", "content": content})
+            self._push("done", "")
+        except Exception as e:
+            self._push("error", str(e))
+
+    def chat(self, text):
+        # args=(text,) 必须带逗号：args=(text) 只是字符串，不是元组
+        threading.Thread(target=self.chat_data, args=(text,), daemon=True).start()
+
+
+
 
 
 
@@ -107,6 +140,7 @@ if __name__ == '__main__':
     # 4. 创建窗口
     # js_api=api 是关键，它将 Python 的方法暴露给了前端的 window.pywebview.api
     window = webview.create_window('图片展示', 'index.html', js_api=api)
+    api.window = window        # 让 Api 能通过 evaluate_js 主动往页面推流式分片
     
     # 5. 启动应用
     webview.start(http_server=True)

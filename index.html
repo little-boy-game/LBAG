@@ -373,38 +373,10 @@
 
                 // 4. 初始系统消息
                 function systemHello(text) {
-                    const sysMsg = document.createElement('div');
-                    sysMsg.className = 'bubble system';
-                    sysMsg.textContent = text;
-                    //const del = document.createElement('button');
-                    //del.className = 'delete-btn';
-                    //del.type = 'button';
-                    //del.textContent = '12';
-                    //del.addEventListener('click', function () {
-                    //    sysMsg.style.transform = 'scale(0)';
-                    //    sysMsg.style.opacity = '0';
-                    //    setTimeout(function () { sysMsg.remove(); }, 200);
-                    //});
-                    //sysMsg.appendChild(del);
-                    chatContainer.appendChild(sysMsg);
-                    saveHistory();
+                    return appendBubble('system', text);   // 返回气泡元素，方便后续原地更新内容
                 }
                 function userHello(text) {
-                    const sysMsg = document.createElement('div');
-                    sysMsg.className = 'bubble user';
-                    sysMsg.textContent = text;
-                    //const del = document.createElement('button');
-                    //del.className = 'delete-btn';
-                    //del.type = 'button';
-                    //del.textContent = '12';
-                    //del.addEventListener('click', function () {
-                    //    sysMsg.style.transform = 'scale(0)';
-                    //    sysMsg.style.opacity = '0';
-                    //    setTimeout(function () { sysMsg.remove(); }, 200);
-                    //});
-                    //sysMsg.appendChild(del);
-                    chatContainer.appendChild(sysMsg);
-                    saveHistory();
+                    return appendBubble('user', text);
                 }
                 // 3. 绑定发送：点按钮 + 回车都走同一个函数
                 function sendMessage() {
@@ -415,10 +387,15 @@
                         systemHello('ERROR:The pywebview API is not available. Please use the main.pyw script to start the window, and do not open the page directly in the browser.');
                         return;
                     }
-                    window.pywebview.api.chat(text).then(function (response) {
-                        systemHello(response);
-                    }).catch(function (err) {
-                        systemHello('请求失败：' + err);
+
+                    // 先放一个占位气泡，流式分片到达后原地追加
+                    const reply = systemHello('……');
+                    window._streamReply = reply;
+                    window._streamStarted = false;
+                    window.pywebview.api.chat(text).catch(function (err) {
+                        reply.textContent = '请求失败：' + err;
+                        saveHistory();
+                        window._streamReply = null;
                     });
                 }
                 chatForm.addEventListener('submit', function (e) {
@@ -438,6 +415,31 @@
                 });
 
                 
+                // Python 端用 evaluate_js 调用这个函数，把流式分片写进当前回复气泡
+                window.chatStreamChunk = function (kind, piece) {
+                    const reply = window._streamReply;
+                    if (kind === 'content') {
+                        if (!reply) return;
+                        if (!window._streamStarted) {       // 收到第一段正文，清掉占位符
+                            reply.textContent = '';
+                            window._streamStarted = true;
+                        }
+                        reply.textContent += piece;
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                    } else if (kind === 'done') {
+                        saveHistory();
+                        window._streamReply = null;
+                        window._streamStarted = false;
+                    } else if (kind === 'error') {
+                        if (!reply) return;
+                        reply.textContent = '请求失败：' + piece;
+                        saveHistory();
+                        window._streamReply = null;
+                        window._streamStarted = false;
+                    }
+                    // kind === 'reasoning' 暂时忽略，需要的话可以单独渲染成思考气泡
+                };
+
                 // 从 bj.html 返回或重新加载时，先把本地保存的聊天记录渲染出来
                 restoreHistory();
                  
