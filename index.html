@@ -416,7 +416,7 @@
 
                     chatContainer.appendChild(bubble);
                     if (persist !== false) saveHistory();
-                    chatContainer.scrollTop = chatContainer.scrollHeight;
+                    //chatContainer.scrollTop = chatContainer.scrollHeight;
                     if (role === 'reason') bindReasonToggle(bubble);
                     return bubble;
                 }
@@ -599,7 +599,7 @@
                             reply.textContent += piece;
                         }
                         
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        //chatContainer.scrollTop = chatContainer.scrollHeight;
                         
                     } else if (kind === 'done') {
                         saveHistory();
@@ -635,7 +635,7 @@
                         }
 
                         replyR.textContent += piece;
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        //chatContainer.scrollTop = chatContainer.scrollHeight;
                     }
                     // kind === 'reasoning' 暂时忽略，需要的话可以单独渲染成思考气泡
                 };

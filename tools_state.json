@@ -1,5 +1,8 @@
 {
   "联网搜索": true,
   "阅读链接": true,
-  "附加信息": false
+  "附加信息": false,
+  "CMD操作": true,
+  "读取文件": true,
+  "电脑控制": false
 }
