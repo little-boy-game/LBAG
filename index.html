@@ -7,6 +7,11 @@
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
         <!-- 公共样式 + 蓝色主题变量 -->
         <link rel="stylesheet" href="style.css">
+        <!-- Markdown 解析 -->
+        <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+        <!-- 代码高亮 (可选，但极其推荐) -->
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
         <style>
         /* 核心代码：隐藏滚动条但保留滑动功能 */
         ::-webkit-scrollbar { display: none; }
@@ -144,25 +149,31 @@
         }
 
         /* 气泡基础样式 */
+        /* Markdown 样式适配 */
+                /* ================= 气泡基础样式 ================= */
         .bubble {
-            max-width: 70%;
+            max-width: 70%;          /* 限制最大宽度，不然像截图中那样撑满全屏 */
             padding: 10px 15px;
-            border-radius: 12px;
-            position: relative;
+            border-radius: 12px;     /* 圆角回来啦 */
+            position: relative;      /* 小三角绝对定位的基石 */
             font-size: 14px;
             line-height: 1.5;
             word-wrap: break-word;
-            white-space: pre-wrap;  /* 保留换行，多行输入才能正常显示 */
+            white-space: normal;     /* 交给 marked 处理换行 */
             animation: popIn 0.3s ease;
             box-shadow: 0 2px 5px rgba(0,0,0,0.1);
-            flex: 0 0 auto;         /* 【修】防止被 flex 容器压缩 */
+            flex: 0 0 auto;
+            user-select: text;
+            -webkit-user-select: text;
         }
+
         .bubble.user {
             align-self: flex-end;
             background-color: #4a90e2;
             color: #ffffff;
             border-bottom-right-radius: 0;
         }
+
         .bubble.system {
             align-self: flex-start;
             background-color: #ffffff;
@@ -170,10 +181,32 @@
             border-bottom-left-radius: 0;
         }
 
-        /* 小三角箭头 */
+        .bubble.reason {
+            align-self: flex-start;
+            background-color: #e2e2e2;
+            color: #555;
+            cursor: pointer;
+            max-height: 3em;
+            overflow: hidden;
+            transition: max-height 0.25s ease;
+        }
+        
+        /* 用户手动展开 / 流式追加中 */
+        .bubble.reason.expanded,
+        .bubble.reason.streaming {
+            max-height: 1000000px;
+        }
+        .bubble.reason.expanded {
+            max-height: 2000px;
+        }
+
+        /* ================= 小三角恢复 ================= */
+        /* 用户气泡：隐藏三角（你之前的设计） */
         .bubble.user::after {
-            display: none;
-                   }
+            display: none; 
+        }
+        
+        /* 系统气泡：白色小三角 */
         .bubble.system::after {
             content: '';
             position: absolute;
@@ -183,6 +216,46 @@
             border-style: solid;
             border-color: transparent transparent #ffffff transparent;
         }
+
+        /* ================= Markdown 样式适配 ================= */
+        /* 注意：只针对里面的内容做适配，不要干扰气泡本身 */
+        .bubble p { margin: 0 0 8px 0; }
+        .bubble p:last-child { margin-bottom: 0; }
+        .bubble ul, .bubble ol { margin: 8px 0; padding-left: 20px; }
+        .bubble li { margin-bottom: 4px; }
+        .bubble h1, .bubble h2, .bubble h3, .bubble h4 { margin: 12px 0 8px 0; font-weight: bold; }
+        
+        .bubble code {
+            background: rgba(0,0,0,0.08);
+            padding: 2px 4px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 13px;
+        }
+        .bubble.user code { background: rgba(255,255,255,0.2); }
+        
+        /* 代码块样式 */
+        .bubble pre {
+            background: #2b2b2b;
+            color: #f8f8f2;
+            padding: 10px;
+            border-radius: 8px;
+            overflow-x: auto;
+            margin: 8px 0;
+            max-width: 100%;   /* 防止长代码撑破气泡 */
+        }
+        .bubble pre code {
+            background: transparent;
+            padding: 0;
+            color: inherit;
+        }
+        .bubble blockquote {
+            border-left: 4px solid #4a90e2;
+            padding-left: 10px;
+            color: #666;
+            margin: 8px 0;
+        }
+
 
         /* 删除按钮 */
         .delete-btn {
@@ -235,10 +308,11 @@
         </div>
 
         <div id="right">
-            <div id="chat"></div>
+            <div id="chat">
+            </div>
             <div id="down">
                 <form id="chatForm">
-                    <textarea id="inputline" placeholder="请输入问题（Enter 发送，Ctrl+Enter 换行）"></textarea>
+                    <textarea id="inputline" placeholder="请输入内容（Enter 发送，Ctrl+Enter 换行）"></textarea>
                     <button id="inputbutn" type="submit">
                         <p>发送</p>
                     </button>
@@ -307,28 +381,60 @@
 
                 const STORAGE_KEY = 'lbag_chat_history';   // 聊天记录在本地存储里的键名
 
+                // 在 appendBubble 里，对 reason 气泡绑定点击展开
+                                // 在 appendBubble 里，对 reason 气泡绑定点击展开
+                function bindReasonToggle(bubble) {
+                    bubble.addEventListener('click', function (e) {
+                        // 👇 新增判断：如果用户当前鼠标划词选中了内容，就不要触发折叠
+                        const selection = window.getSelection();
+                        if (selection && selection.toString().trim().length > 0) {
+                            return;
+                        }
+                        
+                        bubble.classList.toggle('expanded');
+                    });
+                }
+
                 // 把一条消息渲染成气泡；persist=false 用于恢复历史，避免边恢复边写盘
                 function appendBubble(role, text, persist) {
                     const bubble = document.createElement('div');
                     bubble.className = 'bubble ' + role;
-                    bubble.textContent = text;          // 用 textContent 防 XSS
+                    
+                    // 【关键】存下原始 Markdown 字符串，供 saveHistory 使用
+                    bubble.dataset.raw = text; 
+                    
+                    // 用 marked.parse 渲染为 HTML（如果 marked 没加载出来，退回纯文本）
+                    if (window.marked) {
+                        bubble.innerHTML = marked.parse(text);
+                        // 渲染代码高亮
+                        bubble.querySelectorAll('pre code').forEach((block) => {
+                            if (window.hljs) hljs.highlightElement(block);
+                        });
+                    } else {
+                        bubble.textContent = text;
+                    }
+
                     chatContainer.appendChild(bubble);
                     if (persist !== false) saveHistory();
                     chatContainer.scrollTop = chatContainer.scrollHeight;
+                    if (role === 'reason') bindReasonToggle(bubble);
                     return bubble;
                 }
 
                 // 把聊天区当前内容整体存成 [{role, text}]
                 function saveHistory() {
                     const list = Array.prototype.map.call(chatContainer.children, function (el) {
-                        return {
-                            role: el.classList.contains('user') ? 'user' : 'system',
-                            text: el.textContent
-                        };
+                        const role = el.classList.contains('user')      ? 'user'
+                                : el.classList.contains('system')    ? 'system'
+                                : el.classList.contains('reason')    ? 'reason'
+                                : 'system';
+                        // 优先取 dataset.raw，如果没有（比如旧记录）则退回 textContent
+                        const text = el.dataset.raw !== undefined ? el.dataset.raw : el.textContent;
+                        return { role: role, text: text };
                     });
                     try {
                         localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-                    } catch (e) {}                  // 隐私模式/配额满时不影响聊天
+                    } catch (e) {}
                 }
 
                 // 页面加载（含从 bj.html 返回）时还原聊天记录
@@ -341,6 +447,49 @@
                         appendBubble(item.role, item.text, false);
                     });
                     chatContainer.scrollTop = chatContainer.scrollHeight;
+                }
+
+                // 通用：在 index 位置插入一条气泡
+                // index = 0 → 插到最前，index = 1 → 插到第二条之前，超出范围 → 追加到末尾
+                function insertBubble(role, text, index, persist) {
+                    const bubble = document.createElement('div');
+                    bubble.className = 'bubble ' + role;
+                    bubble.textContent = text;
+
+                    // children[index] 不存在时为 undefined，insertBefore 会退化为 appendChild
+                    const ref = chatContainer.children[index] || null;
+                    chatContainer.insertBefore(bubble, ref);
+
+                    if (persist !== false) saveHistory();
+                    return bubble;
+                }
+
+                // 创建一个空气泡，插到 ref 之前（ref 为 null → 追加到末尾）
+                // 专门给流式占位用：不写 text、不调 saveHistory（等 done 时统一存）
+                function insertBubbleAt(role, ref) {
+                    const bubble = document.createElement('div');
+                    bubble.className = 'bubble ' + role;
+                    if (role === 'reason') {
+                        bubble.classList.add('streaming');   // 流式期间不截断
+                        bindReasonToggle(bubble);            // 绑定点击展开/收起
+                    }
+                    chatContainer.insertBefore(bubble, ref || null);
+                    return bubble;
+                }
+
+                function addSecondMessage(text, role, mode) {
+                    role = role || 'user';
+                    text = (text || '').trim();
+                    if (!text) return null;
+
+                    // mode === 'after'：插到第二条之后（成为第三条）
+                    // 默认（'before'）：插到第二条之前（成为第二条）
+                    const index = (mode === 'after') ? 2 : 1;
+                    const bubble = insertBubble(role, text, index);
+
+                    // 插到中间时把这条气泡滚进视野，否则用户看不到
+                    bubble.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                    return bubble;
                 }
 
                 // 1. 动态增加气泡
@@ -375,6 +524,9 @@
                 function systemHello(text) {
                     return appendBubble('system', text);   // 返回气泡元素，方便后续原地更新内容
                 }
+                function ReaHello(text) {
+                    return appendBubble('reason', text);   // 返回气泡元素，方便后续原地更新内容
+                }
                 function userHello(text) {
                     return appendBubble('user', text);
                 }
@@ -389,9 +541,12 @@
                     }
 
                     // 先放一个占位气泡，流式分片到达后原地追加
+                    
                     const reply = systemHello('……');
                     window._streamReply = reply;
+                    window._streamReplyR     = null; 
                     window._streamStarted = false;
+                    window._streamReaStarted = false;
                     window.pywebview.api.chat(text).catch(function (err) {
                         reply.textContent = '请求失败：' + err;
                         saveHistory();
@@ -418,24 +573,69 @@
                 // Python 端用 evaluate_js 调用这个函数，把流式分片写进当前回复气泡
                 window.chatStreamChunk = function (kind, piece) {
                     const reply = window._streamReply;
+
                     if (kind === 'content') {
                         if (!reply) return;
-                        if (!window._streamStarted) {       // 收到第一段正文，清掉占位符
-                            reply.textContent = '';
+                        if (!window._streamStarted) {
+                            reply.dataset.raw = '';
+                            reply.innerHTML = '';
                             window._streamStarted = true;
                         }
-                        reply.textContent += piece;
+                        
+                        // 1. 拼接原始 Markdown 文本
+                        window._streamRaw = (window._streamRaw || '') + piece;
+                        reply.dataset.raw = window._streamRaw;
+
+                        // 2. 重新解析渲染 HTML
+                        if (window.marked) {
+                            reply.innerHTML = marked.parse(window._streamRaw);
+                            // 3. 对渲染出的代码块进行高亮
+                            reply.querySelectorAll('pre code').forEach((block) => {
+                                if (window.hljs && !block.classList.contains('hljs')) {
+                                    hljs.highlightElement(block);
+                                }
+                            });
+                        } else {
+                            reply.textContent += piece;
+                        }
+                        
                         chatContainer.scrollTop = chatContainer.scrollHeight;
+                        
                     } else if (kind === 'done') {
                         saveHistory();
                         window._streamReply = null;
                         window._streamStarted = false;
+                        window._streamRaw = '';     // 重置缓存
+    
                     } else if (kind === 'error') {
-                        if (!reply) return;
-                        reply.textContent = '请求失败：' + piece;
+                        if (reply) reply.textContent = '请求失败：' + piece;
+                        if (window._streamReplyR) {
+                            window._streamReplyR.classList.remove('streaming');
+                        }
                         saveHistory();
-                        window._streamReply = null;
-                        window._streamStarted = false;
+                        window._streamReply      = null;
+                        window._streamReplyR     = null;
+                        window._streamStarted    = false;
+                        window._streamReaStarted = false;
+                    }
+                    else if (kind === 'reasoning') {
+                        let replyR = window._streamReplyR;
+
+                        if (!replyR) {
+                            // 首次收到思考内容：创建气泡，插到"当前系统回复占位"之前
+                            // → 无论历史多长，思考气泡都紧随本条用户消息
+                            replyR = insertBubbleAt('reason', window._streamReply);
+                            window._streamReplyR     = replyR;
+                            window._streamReaStarted = false;
+                        }
+
+                        if (!window._streamReaStarted) {   // 首段思考，清掉可能是空的初始内容
+                            replyR.textContent = '';
+                            window._streamReaStarted = true;
+                        }
+
+                        replyR.textContent += piece;
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
                     }
                     // kind === 'reasoning' 暂时忽略，需要的话可以单独渲染成思考气泡
                 };

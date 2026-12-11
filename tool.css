@@ -1,0 +1,138 @@
+#chat {
+    width: 100%;
+    background-color: #f7f7f7;
+    padding: 10px;
+    position: absolute;
+    top: 0px;
+    left: 0px;
+    right: 0px;
+    bottom: 0px;           /* 与 #down 高度一致，留出输入区 */
+    overflow-y: auto;
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-content: flex-start;
+    align-items: flex-start;
+}
+#tcad {
+    /* 删掉固定的 200px / 160px */
+    width: fit-content;        /* 宽度跟着内容走 */
+    min-width: 150px;          /* 给个下限，避免太窄 */
+    max-width: 280px;          /* 给个上限，避免太长撑爆 */
+    height: auto;              /* 高度跟着内容走 */
+    padding: 12px 14px;
+    box-sizing: border-box;
+
+    background-color: #fff;
+    border-radius: 10px;
+    color: #000;
+    border: none;
+    box-shadow: 0 6px 0 rgba(0,0,0,0.15);
+    transition: box-shadow 0.2s ease, transform 0.2s ease;
+
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    /* 关键：作为 #chat 的 flex item，防止被压缩/拉伸 */
+    flex: 0 0 auto;
+    align-self: flex-start;
+
+    /* 删掉 line-height: 60px，它会污染内部文字 */
+    line-height: 1.4;
+
+    position: relative;        /* 给 tooltip 留定位上下文 */
+}
+
+.switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;  /* 文字靠左、开关靠右 */
+    gap: 8px;
+    width: 100%;                     /* ← 不再固定 130px */
+    font-size: 13px;
+    line-height: 1.3;                /* ← 覆盖掉继承来的 60px */
+    color: #333;
+    cursor: pointer;
+    user-select: none;
+}
+
+.switch-label {
+    flex: 1;              /* 占满剩余空间 */
+    min-width: 0;         /* 允许 flex 子项收缩，否则 ellipsis 不生效 */
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;   /* 太长就显示省略号 */
+}
+
+.switch {
+    flex: 0 0 auto;       /* 开关不被压缩 */
+    position: relative;
+    display: inline-block;
+    width: 46px;
+    height: 26px;
+}
+.switch input {
+    opacity: 0;          /* 隐藏原生复选框，但保留可点/可聚焦 */
+    width: 0;
+    height: 0;
+}
+.slider {
+    position: absolute;
+    inset: 0;
+    background-color: #ccc;
+    border-radius: 26px;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+.slider::before {
+    content: "";
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    left: 3px;
+    top: 3px;
+    background-color: #fff;
+    border-radius: 50%;
+    transition: transform 0.2s ease;
+}
+.switch input:checked + .slider {
+    background-color: #4a90e2;
+}
+.switch input:checked + .slider::before {
+    transform: translateX(20px);
+}
+.tool-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+}
+
+.tool-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* 描述：默认折叠为 0 高，hover 时展开 */
+.tool-desc {
+    font-size: 12px;
+    color: #666;
+    line-height: 1.4;
+    max-height: 0;
+    opacity: 0;
+    overflow: hidden;
+    transition: max-height 0.22s ease, opacity 0.22s ease, margin-top 0.22s ease;
+}
+
+#tcad:hover .tool-desc {
+    max-height: 80px;          /* 够放下两三行描述 */
+    opacity: 1;
+}

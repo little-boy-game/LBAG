@@ -7,6 +7,7 @@
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
         <!-- 公共样式 + 蓝色主题变量 -->
         <link rel="stylesheet" href="style.css">
+        <link rel="stylesheet" href="tool.css">
         <style>
         /* 核心代码：隐藏滚动条但保留滑动功能 */
         ::-webkit-scrollbar { display: none; }
@@ -70,6 +71,7 @@
             bottom: 0px;
             background-color: #ececec;
             color: #0a2123;
+            display: flex;
         }
 
         /* 【修】输入区：贴底固定，不再和 #chat 重叠 */
@@ -127,88 +129,6 @@
 
         /* 【修】#chat 原来 height:80% + bottom:10px 互相冲突，
            且会被 #down 盖住。改为 top 到底部输入区之间自动撑满 */
-        #chat {
-            width: 100%;
-            background-color: #f7f7f7;
-            padding: 10px;
-            position: absolute;
-            top: 0px;
-            left: 0px;
-            right: 0px;
-            bottom: 140px;           /* 与 #down 高度一致，留出输入区 */
-            overflow-y: auto;
-            box-sizing: border-box;
-            display: flex;
-            flex-direction: column;
-            gap: 15px;
-        }
-
-        /* 气泡基础样式 */
-        .bubble {
-            max-width: 70%;
-            padding: 10px 15px;
-            border-radius: 12px;
-            position: relative;
-            font-size: 14px;
-            line-height: 1.5;
-            word-wrap: break-word;
-            white-space: pre-wrap;  /* 保留换行，多行输入才能正常显示 */
-            animation: popIn 0.3s ease;
-            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
-            flex: 0 0 auto;         /* 【修】防止被 flex 容器压缩 */
-        }
-        .bubble.user {
-            align-self: flex-end;
-            background-color: #4a90e2;
-            color: #ffffff;
-            border-bottom-right-radius: 0;
-        }
-        .bubble.system {
-            align-self: flex-start;
-            background-color: #ffffff;
-            color: #333333;
-            border-bottom-left-radius: 0;
-        }
-
-        /* 小三角箭头 */
-        .bubble.user::after {
-            display: none;
-                   }
-        .bubble.system::after {
-            content: '';
-            position: absolute;
-            bottom: 0;
-            left: -10px;
-            border-width: 0 10px 10px 0;
-            border-style: solid;
-            border-color: transparent transparent #ffffff transparent;
-        }
-
-        /* 删除按钮 */
-        .delete-btn {
-            position: absolute;
-            top: -8px;
-            right: -8px;
-            background: #ff4d4d;
-            color: white;
-            border: none;
-            border-radius: 50%;
-            width: 18px;
-            height: 18px;
-            font-size: 12px;
-            line-height: 18px;
-            text-align: center;
-            cursor: pointer;
-            opacity: 0;
-            transition: opacity 0.2s;
-            padding: 0;
-        }
-        .bubble:hover .delete-btn { opacity: 1; }
-
-        @keyframes popIn {
-            from { transform: scale(0.8); opacity: 0; }
-            to   { transform: scale(1);   opacity: 1; }
-        }
         </style>
     </head>
 
@@ -232,22 +152,45 @@
             <button id="cadI" type="button" >
                 <h1>工具管理</h1>
             </button>
+
+            
         </div>
 
         <div id="right">
-            <div id="chat"></div>
-            <div id="down">
-                <form id="chatForm">
-                    <textarea id="inputline" placeholder="请输入问题（Enter 发送，Ctrl+Enter 换行）"></textarea>
-                    <button id="inputbutn" type="submit">
-                        <p>发送</p>
-                    </button>
-                </form>
+            <div id="chat">
+                <div id="tcad" data-tool="联网搜索">
+                    <div class="tool-head">
+                        <span class="tool-name">联网搜索</span>
+                        <label class="switch">
+                            <input type="checkbox" class="tool-switch" data-tool="联网搜索">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="tool-desc">此为Deepseek默认工具<br>AI可以自己上网搜索内容</div>
+                </div>
+                <div id="tcad" data-tool="阅读链接">
+                    <div class="tool-head">
+                        <span class="tool-name">阅读链接</span>
+                        <label class="switch">
+                            <input type="checkbox" class="tool-switch" data-tool="阅读链接">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="tool-desc">此为Deepseek默认工具<br>AI可以查询特定网站内容</div>
+                </div>
+                <div id="tcad" data-tool="附加信息">
+                    <div class="tool-head">
+                        <span class="tool-name">附加信息</span>
+                        <label class="switch">
+                            <input type="checkbox" class="tool-switch" data-tool="附加信息">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="tool-desc">此工具会延长消息发送时间，且会闪控制台<br>发送消息时自动发送你的相关信息，内容如下：<br>时间，位置，语言</div>
+                </div>
             </div>
+            
         </div>
-        <!-- 【修】删掉了这里多余的一个 </div> -->
-
-        <!-- 入场动画脚本（原样保留） -->
         <script>
             (function () {
                 const entry = document.getElementById('entrySwipe');
@@ -294,121 +237,72 @@
                 }, { once: true });
             })();
         </script>
-
-        <!-- 【关键修改】聊天脚本移到 body 末尾，并用 DOMContentLoaded 兜底 -->
         <script>
             (function () {
-                // 现在 #chat / #inputline 已经存在于 DOM 中，才能取到
-                const chatContainer = document.getElementById('chat');
-                const chatInput     = document.getElementById('inputline');   // 原来的 id 是 inputline，不是 chat-input
-                const chatForm      = document.getElementById('chatForm');
-
-                if (!chatContainer || !chatInput) return;
-
-                // 1. 动态增加气泡
-                function addMessage(role) {
-                    const text = chatInput.value.trim();
-                    if (!text) return;
-
-                    const bubble = document.createElement('div');
-                    bubble.className = 'bubble ' + role;
-                    bubble.textContent = text;          // 用 textContent 防 XSS
-
-                    
-
-                    chatContainer.appendChild(bubble);
-                    chatInput.value = '';
-                    chatContainer.scrollTop = chatContainer.scrollHeight;
-                }
-                function setMessage(role,text,index) {  // 修改已有消息内容
-                    const bubble = chatContainer.querySelector('.bubble.' + role + ':nth-child(' + (index + 1) + ')');
-                    if (bubble) {
-                        bubble.textContent = text;
-                    }
-                }
-                function getLastMessage(role) {  // 返回该角色最后一条消息在 #chat 中的位置
-                    const bubbles = chatContainer.querySelectorAll('.bubble.' + role);
-                    if (!bubbles.length) return -1;                 // 没有这类气泡
-                    const last = bubbles[bubbles.length - 1];
-                    return Array.prototype.indexOf.call(chatContainer.children, last);
-                }
-
-                // 2. 清空对话
-                function clearChat() { chatContainer.innerHTML = ''; }
-
-
-                // 4. 初始系统消息
-                function systemHello(text) {
-                    const sysMsg = document.createElement('div');
-                    sysMsg.className = 'bubble system';
-                    sysMsg.textContent = text;
-                    //const del = document.createElement('button');
-                    //del.className = 'delete-btn';
-                    //del.type = 'button';
-                    //del.textContent = '12';
-                    //del.addEventListener('click', function () {
-                    //    sysMsg.style.transform = 'scale(0)';
-                    //    sysMsg.style.opacity = '0';
-                    //    setTimeout(function () { sysMsg.remove(); }, 200);
-                    //});
-                    //sysMsg.appendChild(del);
-                    chatContainer.appendChild(sysMsg);
-                }
-                function userHello(text) {
-                    const sysMsg = document.createElement('div');
-                    sysMsg.className = 'bubble user';
-                    sysMsg.textContent = text;
-                    //const del = document.createElement('button');
-                    //del.className = 'delete-btn';
-                    //del.type = 'button';
-                    //del.textContent = '12';
-                    //del.addEventListener('click', function () {
-                    //    sysMsg.style.transform = 'scale(0)';
-                    //    sysMsg.style.opacity = '0';
-                    //    setTimeout(function () { sysMsg.remove(); }, 200);
-                    //});
-                    //sysMsg.appendChild(del);
-                    chatContainer.appendChild(sysMsg);
-                }
-                // 3. 绑定发送：点按钮 + 回车都走同一个函数
-                function sendMessage() {
-                    const text = chatInput.value.trim();
-                    if (!text) return;
-                    addMessage('user');            // 内部会清空输入框，所以 text 必须先存下来
-                    if (!window.pywebview || !window.pywebview.api) {
-                        systemHello('pywebview 未就绪：请用 main.pyw 启动窗口，不要直接用浏览器打开页面。');
-                        return;
-                    }
-                    window.pywebview.api.chat(text).then(function (response) {
-                        systemHello(response);
-                    }).catch(function (err) {
-                        systemHello('请求失败：' + err);
+                const LS_KEY = 'lbag_tool_switches';   // localStorage 缓存键
+            
+                // ① 立即用 localStorage 恢复（不等待 pywebview，避免闪烁）
+                (function restoreFromLocal() {
+                    let cache = {};
+                    try { cache = JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch (e) {}
+                    document.querySelectorAll('.tool-switch').forEach(function (input) {
+                        const name = input.dataset.tool;
+                        if (name in cache) input.checked = !!cache[name];
                     });
+                })();
+            
+                // ② 写 localStorage
+                function saveLocal() {
+                    const obj = {};
+                    document.querySelectorAll('.tool-switch').forEach(function (input) {
+                        obj[input.dataset.tool] = input.checked;
+                    });
+                    try { localStorage.setItem(LS_KEY, JSON.stringify(obj)); } catch (e) {}
                 }
-                chatForm.addEventListener('submit', function (e) {
-                    e.preventDefault();          // 【关键】阻止表单提交导致页面刷新
-                    sendMessage();
-                });
-                chatInput.addEventListener('keydown', function (e) {
-                    if (e.key !== 'Enter' || e.isComposing) return;   // 输入法选词时交给输入法处理
-                    if (e.ctrlKey || e.metaKey) {
-                        // Ctrl+Enter：自己插入换行（浏览器默认不一定给换行）
-                        e.preventDefault();
-                        chatInput.setRangeText('\n', chatInput.selectionStart, chatInput.selectionEnd, 'end');
-                        return;
+            
+                // ③ 推给 Python（pywebview 未就绪时排队）
+                function pushToPython(name, enabled) {
+                    if (window.pywebview && window.pywebview.api && window.pywebview.api.set_tool_switch) {
+                        window.pywebview.api.set_tool_switch(name, enabled).catch(function (err) {
+                            console.warn('同步到 Python 失败:', err);
+                        });
+                    } else {
+                        // 存进队列，等 pywebviewready 后补发
+                        (window._pendingSwitch = window._pendingSwitch || []).push([name, enabled]);
                     }
-                    e.preventDefault();          // 单独 Enter：发送
-                    sendMessage();
+                }
+            
+                // ④ 绑定 change：实时推送
+                document.querySelectorAll('.tool-switch').forEach(function (input) {
+                    input.addEventListener('change', function () {
+                        const name = input.dataset.tool;
+                        saveLocal();
+                        pushToPython(name, input.checked);
+                    });
                 });
-
-                
-                //systemHello('对话系统已就。');
-                 
-                
-
-                // 暴露给外部（比如 AI 回复时调用）
-                window.addMessage = addMessage;
-                window.clearChat = clearChat;
+            
+                // ⑤ pywebview 就绪后：补发队列 + 从 Python 拉真源
+                window.addEventListener('pywebviewready', function () {
+                    // 补发未送达的
+                    if (window._pendingSwitch && window._pendingSwitch.length) {
+                        window._pendingSwitch.forEach(function (item) {
+                            window.pywebview.api.set_tool_switch(item[0], item[1]).catch(function(){});
+                        });
+                        window._pendingSwitch = [];
+                    }
+            
+                    // 从 Python 拉最新状态（多页面共享的真源）
+                    window.pywebview.api.get_tool_switches().then(function (state) {
+                        if (!state) return;
+                        document.querySelectorAll('.tool-switch').forEach(function (input) {
+                            const name = input.dataset.tool;
+                            if (name in state) input.checked = !!state[name];
+                        });
+                        saveLocal();   // 把真源回写缓存
+                    }).catch(function (err) {
+                        console.warn('拉取开关状态失败:', err);
+                    });
+                });
             })();
         </script>
     </body>
