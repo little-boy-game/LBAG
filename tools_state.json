@@ -4,5 +4,7 @@
   "附加信息": false,
   "CMD操作": true,
   "读取文件": true,
-  "电脑控制": false
+  "电脑控制": false,
+  "心情工具": true,
+  "笔记": true
 }

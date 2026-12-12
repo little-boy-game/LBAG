@@ -15,7 +15,7 @@
     align-content: flex-start;
     align-items: flex-start;
 }
-#tcad {
+.tool-card {
     /* 删掉固定的 200px / 160px */
     width: fit-content;        /* 宽度跟着内容走 */
     min-width: 150px;          /* 给个下限，避免太窄 */
@@ -126,13 +126,15 @@
     font-size: 12px;
     color: #666;
     line-height: 1.4;
+    white-space: pre-line;     /* 后端描述里的 \n 原样换行 */
     max-height: 0;
     opacity: 0;
     overflow: hidden;
     transition: max-height 0.22s ease, opacity 0.22s ease, margin-top 0.22s ease;
 }
 
-#tcad:hover .tool-desc {
-    max-height: 80px;          /* 够放下两三行描述 */
+.tool-card:hover .tool-desc {
+    max-height: 240px;         /* MCP 卡片要列出每个工具的说明，得留够高度 */
     opacity: 1;
+    overflow-y: auto;          /* 工具特别多时在卡片内部滚动，不撑破布局 */
 }

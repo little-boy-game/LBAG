@@ -157,57 +157,10 @@
         </div>
 
         <div id="right">
+            <!-- 卡片不写死了：页面加载后用 get_tool_list() 从 AI.py 现场拉清单再渲染，
+                 这样本地工具或 MCP Server 有增减，这里会自动跟着变 -->
             <div id="chat">
-                <div id="tcad" data-tool="联网搜索">
-                    <div class="tool-head">
-                        <span class="tool-name">联网搜索</span>
-                        <label class="switch">
-                            <input type="checkbox" class="tool-switch" data-tool="联网搜索">
-                            <span class="slider"></span>
-                        </label>
-                    </div>
-                    <div class="tool-desc">此为Deepseek默认工具<br>AI可以自己上网搜索内容</div>
-                </div>
-                <div id="tcad" data-tool="阅读链接">
-                    <div class="tool-head">
-                        <span class="tool-name">阅读链接</span>
-                        <label class="switch">
-                            <input type="checkbox" class="tool-switch" data-tool="阅读链接">
-                            <span class="slider"></span>
-                        </label>
-                    </div>
-                    <div class="tool-desc">此为Deepseek默认工具<br>AI可以查询特定网站内容</div>
-                </div>
-                <div id="tcad" data-tool="附加信息">
-                    <div class="tool-head">
-                        <span class="tool-name">附加信息</span>
-                        <label class="switch">
-                            <input type="checkbox" class="tool-switch" data-tool="附加信息">
-                            <span class="slider"></span>
-                        </label>
-                    </div>
-                    <div class="tool-desc">此工具会延长消息发送时间，且会闪控制台<br>发送消息时自动发送你的相关信息，内容如下：<br>时间，位置，语言</div>
-                </div>
-                <div id="tcad" data-tool="电脑控制">
-                    <div class="tool-head">
-                        <span class="tool-name">电脑控制</span>
-                        <label class="switch">
-                            <input type="checkbox" class="tool-switch" data-tool="电脑控制">
-                            <span class="slider"></span>
-                        </label>
-                    </div>
-                    <div class="tool-desc">AI可以查找、查看、修改电脑文件</div>
-                </div>
-                <div id="tcad" data-tool="CMD操作">
-                    <div class="tool-head">
-                        <span class="tool-name">CMD操作</span>
-                        <label class="switch">
-                            <input type="checkbox" class="tool-switch" data-tool="CMD操作">
-                            <span class="slider"></span>
-                        </label>
-                    </div>
-                    <div class="tool-desc">AI可以本机执行CMD命令(在隔离沙箱中执行)</div>
-                </div>
+                <div id="toolLoading" style="color:#888;font-size:13px;">正在加载工具列表…</div>
             </div>
             
         </div>
@@ -259,28 +212,95 @@
         </script>
         <script>
             (function () {
-                const LS_KEY = 'lbag_tool_switches';   // localStorage 缓存键
-            
-                // ① 立即用 localStorage 恢复（不等待 pywebview，避免闪烁）
-                (function restoreFromLocal() {
+                const LS_STATE = 'lbag_tool_switches';   // 开关状态缓存（沿用原来的键）
+                const LS_LIST  = 'lbag_tool_list';       // 工具清单缓存：下次进页面先用它秒渲染，避免白屏
+
+                const chatBox = document.getElementById('chat');
+
+                // ---------- ① 渲染工具卡片 ----------
+                // list 来自 AI.py 的 describe_tools()；stateFromPython 是"开关最新状态"
+                function renderTools(list, stateFromPython) {
+                    chatBox.innerHTML = '';
+
+                    if (!list || !list.length) {
+                        chatBox.innerHTML = '<div style="color:#888;font-size:13px;">没有可用工具</div>';
+                        return;
+                    }
+
+                    // 把清单缓存下来：下次进页面不等 Python 就能先画出来
+                    try { localStorage.setItem(LS_LIST, JSON.stringify(list)); } catch (e) {}
+
+                    // 本地缓存的开关状态（Python 还没就绪时先顶上）
                     let cache = {};
-                    try { cache = JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch (e) {}
-                    document.querySelectorAll('.tool-switch').forEach(function (input) {
-                        const name = input.dataset.tool;
-                        if (name in cache) input.checked = !!cache[name];
+                    try { cache = JSON.parse(localStorage.getItem(LS_STATE) || '{}'); } catch (e) {}
+
+                    list.forEach(function (tool) {
+                        const card = document.createElement('div');
+                        card.className = 'tool-card';
+                        card.dataset.tool = tool.key;
+
+                        // 上半部分：工具名 + 开关
+                        const head = document.createElement('div');
+                        head.className = 'tool-head';
+
+                        const nameEl = document.createElement('span');
+                        nameEl.className = 'tool-name';
+                        nameEl.textContent = tool.name;
+
+                        const label = document.createElement('label');
+                        label.className = 'switch';
+
+                        const input = document.createElement('input');
+                        input.type = 'checkbox';
+                        input.className = 'tool-switch';
+                        input.dataset.tool = tool.key;
+                        // 开关状态优先级：Python 给的最新状态 > 本地缓存 > 清单里的 enabled
+                        if (stateFromPython && (tool.key in stateFromPython)) {
+                            input.checked = !!stateFromPython[tool.key];
+                        } else if (tool.key in cache) {
+                            input.checked = !!cache[tool.key];
+                        } else {
+                            input.checked = !!tool.enabled;
+                        }
+
+                        const slider = document.createElement('span');
+                        slider.className = 'slider';
+
+                        label.appendChild(input);
+                        label.appendChild(slider);
+                        head.appendChild(nameEl);
+                        head.appendChild(label);
+
+                        // 下半部分：说明（鼠标悬停时展开）
+                        const desc = document.createElement('div');
+                        desc.className = 'tool-desc';
+                        desc.textContent = tool.desc || '';
+
+                        card.appendChild(head);
+                        card.appendChild(desc);
+                        chatBox.appendChild(card);
                     });
-                })();
-            
-                // ② 写 localStorage
+
+                    bindSwitches();
+                }
+
+                // ---------- ② 写缓存 ----------
                 function saveLocal() {
                     const obj = {};
                     document.querySelectorAll('.tool-switch').forEach(function (input) {
                         obj[input.dataset.tool] = input.checked;
                     });
-                    try { localStorage.setItem(LS_KEY, JSON.stringify(obj)); } catch (e) {}
+                    try { localStorage.setItem(LS_STATE, JSON.stringify(obj)); } catch (e) {}
+
+                    // 同步更新清单缓存里的 enabled，下次秒渲染时开关状态才对
+                    try {
+                        const list = JSON.parse(localStorage.getItem(LS_LIST) || '[]');
+                        list.forEach(function (t) { if (t.key in obj) t.enabled = obj[t.key]; });
+                        localStorage.setItem(LS_LIST, JSON.stringify(list));
+                    } catch (e) {}
                 }
-            
-                // ③ 推给 Python（pywebview 未就绪时排队）
+
+                // ---------- ③ 推给 Python（未就绪时排队） ----------
                 function pushToPython(name, enabled) {
                     if (window.pywebview && window.pywebview.api && window.pywebview.api.set_tool_switch) {
                         window.pywebview.api.set_tool_switch(name, enabled).catch(function (err) {
@@ -291,38 +311,55 @@
                         (window._pendingSwitch = window._pendingSwitch || []).push([name, enabled]);
                     }
                 }
-            
-                // ④ 绑定 change：实时推送
-                document.querySelectorAll('.tool-switch').forEach(function (input) {
-                    input.addEventListener('change', function () {
-                        const name = input.dataset.tool;
-                        saveLocal();
-                        pushToPython(name, input.checked);
+
+                // ---------- ④ 绑定开关（每次渲染后都要重新绑，卡片是新建的） ----------
+                function bindSwitches() {
+                    document.querySelectorAll('.tool-switch').forEach(function (input) {
+                        input.addEventListener('change', function () {
+                            saveLocal();
+                            pushToPython(input.dataset.tool, input.checked);
+                        });
                     });
-                });
-            
-                // ⑤ pywebview 就绪后：补发队列 + 从 Python 拉真源
-                window.addEventListener('pywebviewready', function () {
-                    // 补发未送达的
-                    if (window._pendingSwitch && window._pendingSwitch.length) {
-                        window._pendingSwitch.forEach(function (item) {
-                            window.pywebview.api.set_tool_switch(item[0], item[1]).catch(function(){});
-                        });
-                        window._pendingSwitch = [];
-                    }
-            
-                    // 从 Python 拉最新状态（多页面共享的真源）
-                    window.pywebview.api.get_tool_switches().then(function (state) {
-                        if (!state) return;
-                        document.querySelectorAll('.tool-switch').forEach(function (input) {
-                            const name = input.dataset.tool;
-                            if (name in state) input.checked = !!state[name];
-                        });
-                        saveLocal();   // 把真源回写缓存
+                }
+
+                // ---------- ⑤ 从 Python 拉真源：工具清单 + 开关状态一次拿全 ----------
+                function loadFromPython() {
+                    if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.get_tool_list) return;
+
+                    window.pywebview.api.get_tool_list().then(function (list) {
+                        if (!list) return;
+                        // 清单里每项都带 enabled，直接当状态表用
+                        const state = {};
+                        list.forEach(function (t) { state[t.key] = !!t.enabled; });
+                        renderTools(list, state);
+                        saveLocal();          // 真源回写缓存
                     }).catch(function (err) {
-                        console.warn('拉取开关状态失败:', err);
+                        console.warn('拉取工具列表失败:', err);
                     });
-                });
+                }
+
+                // ---------- ⑥ 启动 ----------
+                (function boot() {
+                    // 先用上次缓存的清单秒渲染（没有就保留"正在加载…"）
+                    let cached = [];
+                    try { cached = JSON.parse(localStorage.getItem(LS_LIST) || '[]'); } catch (e) {}
+                    if (cached.length) renderTools(cached);
+
+                    if (window.pywebview && window.pywebview.api) {
+                        loadFromPython();
+                    } else {
+                        window.addEventListener('pywebviewready', function () {
+                            // 补发没送达的开关变更
+                            if (window._pendingSwitch && window._pendingSwitch.length) {
+                                window._pendingSwitch.forEach(function (item) {
+                                    window.pywebview.api.set_tool_switch(item[0], item[1]).catch(function(){});
+                                });
+                                window._pendingSwitch = [];
+                            }
+                            loadFromPython();
+                        });
+                    }
+                })();
             })();
         </script>
     </body>

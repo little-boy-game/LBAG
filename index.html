@@ -189,6 +189,17 @@
             max-height: 3em;
             overflow: hidden;
             transition: max-height 0.25s ease;
+            white-space: pre-wrap;   /* 【修】保留思考过程的换行，避免一节一节的思考被折叠成一整段 */
+        }
+
+        /* 【修】思考气泡顶部加个小标题，和正文气泡一眼区分开 */
+        .bubble.reason::before {
+            content: '思考过程';
+            display: block;
+            font-size: 12px;
+            color: #8a8a8a;
+            margin-bottom: 4px;
+            user-select: none;
         }
         
         /* 用户手动展开 / 流式追加中 */
@@ -198,6 +209,37 @@
         }
         .bubble.reason.expanded {
             max-height: 2000px;
+        }
+
+        /* ================= 工具调用黄色块 ================= */
+        /* AI 调用工具时单独占一个黄色气泡：标题 / 参数 / 结果 各占一行，
+           执行中边框是虚线（.running），执行完变实线，和正文、思考气泡一眼区分 */
+        .bubble.tool {
+            align-self: flex-start;
+            background-color: #fff7d6;   /* 浅黄底 */
+            border: 1px solid #f0d264;   /* 黄色边框 */
+            color: #6b5300;              /* 深黄褐文字，黄底上够清晰 */
+            white-space: pre-wrap;       /* 参数和结果里的换行原样保留 */
+            font-family: Consolas, "Courier New", monospace;
+            font-size: 12px;
+            line-height: 1.45;
+            max-width: 85%;
+            border-bottom-left-radius: 0;   /* 和系统气泡一样贴左侧 */
+            cursor: text;                   /* 内容可选中复制，不显示手型 */
+        }
+        /* 执行中的状态：虚线边框 */
+        .bubble.tool.running { border-style: dashed; }
+        /* 黄色块第一行：工具名 */
+        .bubble.tool .tool-title {
+            font-weight: bold;
+            margin-bottom: 4px;
+            word-break: break-all;
+        }
+        /* 参数行 / 结果行 */
+        .bubble.tool .tool-line {
+            margin-top: 3px;
+            word-break: break-all;       /* 长路径、长 JSON 不撑破气泡 */
+            opacity: 0.9;
         }
 
         /* ================= 小三角恢复 ================= */
@@ -282,6 +324,27 @@
             from { transform: scale(0.8); opacity: 0; }
             to   { transform: scale(1);   opacity: 1; }
         }
+
+        #nood {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            /* 提层级：绝对定位元素可能被 fixed 的 #left / #right 盖住 */
+            z-index: 9999;
+            font-size: 12px;
+            background-color: #757575;   /* 默认灰色：没有心情类型时用 */
+            color: #fff;
+            padding: 2px 4px;
+            border-radius: 100px;
+            font-weight: bold;
+            margin-bottom: 4px;
+            pointer-events: none;   /* 纯展示，不挡点击 */
+            transition: background-color 0.3s ease;
+        }
+        /* 心情类型决定标签底色，对应 AI 调用 nood 时传的 type 值 */
+        #nood.mood-right    { background-color: #2e9e5b; }   /* right  ：正面 */
+        #nood.mood-bland    { background-color: #757575; }   /* bland  ：平淡 */
+        #nood.mood-negative { background-color: #d64545; }   /* negative：负面 */
         </style>
     </head>
 
@@ -295,6 +358,8 @@
             <div class="logo">
                 <img src="logo.png" alt="Logo">
                 <span>LBAG</span>
+                <!--<div id="nood">
+                </div>-->
             </div>
         </div>
 
@@ -402,9 +467,18 @@
                     
                     // 【关键】存下原始 Markdown 字符串，供 saveHistory 使用
                     bubble.dataset.raw = text; 
+
+                    // 【新】流式进行中新建的气泡都打上"本轮"标记：
+                    //   中途切页面/刷新时，saveHistory 会跳过这些气泡，
+                    //   避免历史里只留下半截内容或者一个空占位"……"
+                    //   【修】只标记"回复类"气泡：用户自己发的消息即使在流式中
+                    //   也要正常存历史，否则连发几条再切页面，自己发的话会丢
+                    if (window._streaming && role !== 'user') bubble.dataset.turn = '1';
                     
                     // 用 marked.parse 渲染为 HTML（如果 marked 没加载出来，退回纯文本）
-                    if (window.marked) {
+                    // 【修】思考气泡和工具黄色块一律按纯文本渲染，和流式时的渲染方式保持一致，
+                    //       否则恢复历史后思考内容会被当成 Markdown 排版，看起来像正文
+                    if (role !== 'reason' && role !== 'tool' && window.marked) {
                         bubble.innerHTML = marked.parse(text);
                         // 渲染代码高亮
                         bubble.querySelectorAll('pre code').forEach((block) => {
@@ -422,15 +496,22 @@
                 }
 
                 // 把聊天区当前内容整体存成 [{role, text}]
+                // 【新】带 data-turn 的气泡是"这一轮还没收尾"的流式气泡（思考/正文/工具/占位"……"），
+                //   一律不存：半截内容或空占位存进历史，切页面回来就会看着像回答丢了。
+                //   这些内容由后端事件缓存重放补全，done/error 收尾时会先摘掉标记再统一保存。
                 function saveHistory() {
-                    const list = Array.prototype.map.call(chatContainer.children, function (el) {
+                    const list = [];
+                    Array.prototype.forEach.call(chatContainer.children, function (el) {
+                        if (el.dataset.turn) return;   // 未收尾的流式气泡，跳过
+
                         const role = el.classList.contains('user')      ? 'user'
                                 : el.classList.contains('system')    ? 'system'
                                 : el.classList.contains('reason')    ? 'reason'
+                                : el.classList.contains('tool')      ? 'tool'   // 工具黄色块，不能落到 system 变白底
                                 : 'system';
                         // 优先取 dataset.raw，如果没有（比如旧记录）则退回 textContent
                         const text = el.dataset.raw !== undefined ? el.dataset.raw : el.textContent;
-                        return { role: role, text: text };
+                        list.push({ role: role, text: text });
                     });
                     try {
                         localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
@@ -446,6 +527,36 @@
                     list.forEach(function (item) {
                         appendBubble(item.role, item.text, false);
                     });
+                    chatContainer.scrollTop = chatContainer.scrollHeight;
+                }
+
+                // 【新】后端历史兜底：localStorage 被清掉、或者内容不全时，
+                // 从 Python 那边拉一份完整对话，用 role + content 重新摆气泡。
+                // 本地缓存优先的原因：本地存了思考块和工具块，后端只有正文，
+                // 只有在"本地明显缺内容"时才用后端覆盖，避免历史变素
+                async function syncHistoryFromBackend() {
+                    const api = window.pywebview && window.pywebview.api;
+                    if (!api || typeof api.get_messages !== 'function') return;
+                    if (window._streaming) return;   // 正在回答时不要重画，会把占位冲掉
+
+                    let list;
+                    try {
+                        list = await api.get_messages();
+                    } catch (e) {
+                        return;                      // 拉不到就继续用本地历史
+                    }
+                    if (!Array.isArray(list) || !list.length) return;
+
+                    // 只数"聊天正文"气泡（用户 + 回复），思考块和工具块不算
+                    const localCount = chatContainer.querySelectorAll('.bubble:not(.reason):not(.tool)').length;
+                    if (localCount >= list.length) return;   // 本地更全，不覆盖
+
+                    chatContainer.innerHTML = '';
+                    list.forEach(function (m) {
+                        // assistant 的正文用 system 样式（白色左对齐），user 保持蓝色
+                        appendBubble(m.role === 'user' ? 'user' : 'system', m.content, false);
+                    });
+                    saveHistory();                   // 重画后一次性写回本地缓存
                     chatContainer.scrollTop = chatContainer.scrollHeight;
                 }
 
@@ -469,6 +580,8 @@
                 function insertBubbleAt(role, ref) {
                     const bubble = document.createElement('div');
                     bubble.className = 'bubble ' + role;
+                    // 【新】流式气泡同样打上"未收尾"标记（理由见 appendBubble）
+                    if (window._streaming) bubble.dataset.turn = '1';
                     if (role === 'reason') {
                         bubble.classList.add('streaming');   // 流式期间不截断
                         bindReasonToggle(bubble);            // 绑定点击展开/收起
@@ -530,27 +643,119 @@
                 function userHello(text) {
                     return appendBubble('user', text);
                 }
+                // 【修】流式期间不再禁用发送按钮：
+                //   现在消息会进 Python 那边的队列排队，用户可以连着发，AI 一条条答。
+                //   禁用按钮反而会让队列没法用
+                function setSendingState(busy) {
+                    const btn = document.getElementById('inputbutn');
+                    if (!btn) return;
+                    btn.style.opacity = busy ? '0.75' : '';
+                }
+
+                // ---------- 工具调用黄色块用到的小工具 ----------
+                // 取 / 建黄色块里的某一行（cls 传 'tool-args' 或 'tool-result'）
+                // 参数是流式一段段来的，所以每次先找，找不到才新建
+                function getToolLine(card, cls) {
+                    let line = card.querySelector('.' + cls);
+                    if (!line) {
+                        line = document.createElement('div');
+                        line.className = 'tool-line ' + cls;
+                        card.appendChild(line);
+                    }
+                    return line;
+                }
+
+                // 太长的参数 / 结果截断一下，免得多行输出把整屏撑满
+                function shortText(value, max) {
+                    const s = (value == null) ? ''
+                            : (typeof value === 'string') ? value
+                            : JSON.stringify(value);      // dict / list 之类先转成文本
+                    max = max || 300;
+                    return s.length > max ? (s.slice(0, max) + ' …（已截断）') : s;
+                }
+
+                // 把黄色块里显示的内容拼成纯文本写进 dataset.raw，
+                // 这样刷新页面 / 切到 tools.html 再回来，历史里还能看到这次工具调用
+                function syncToolRaw(card) {
+                    const parts = [];
+                    card.querySelectorAll('.tool-title, .tool-line').forEach(function (el) {
+                        if (el.textContent) parts.push(el.textContent);
+                    });
+                    card.dataset.raw = parts.join('\n');
+                }
+
+                // ---------- 切页面 / 刷新后的续流 ----------
+                // 通知后端：这一轮已经完整显示并写进历史了，重放缓存可以清掉，
+                // 否则下次刷新页面后端还会把旧事件重放一遍，出现两份回答
+                function ackStreamDone() {
+                    const api = window.pywebview && window.pywebview.api;
+                    if (api && typeof api.ack_stream_done === 'function') {
+                        try { api.ack_stream_done(); } catch (e) {}
+                    }
+                }
+
+                // 页面加载后向后端要一份"本轮事件记录"并重放：
+                //   1) 流式中途切走过 → 已生成的内容重新显示出来，后续事件还能接着收
+                //   2) 流已经跑完但当时页面不在 → 一次性把这一轮的回答补全
+                function resumeStreamIfAny() {
+                    const api = window.pywebview && window.pywebview.api;
+                    if (!api || typeof api.get_stream_snapshot !== 'function') return;
+
+                    api.get_stream_snapshot().then(function (snap) {
+                        if (!snap) return;
+                        const events = snap.events || [];
+
+                        // 后端还在跑 → 不管有没有可重放的内容，都先进入"回答中"：
+                        // 锁住发送按钮，新气泡也带上"未收尾"标记（方便再切页面时正确处理）
+                        if (snap.active) {
+                            window._streaming = true;
+                            setSendingState(true);
+                        }
+
+                        if (!events.length) return;   // 没有要补的内容，到此为止
+
+                        // 流早就跑完了（只是当时页面不在）→ 临时进入"回答中"状态，
+                        // 让重放出来的气泡也带"未收尾"标记，然后再按事件正常收尾
+                        if (!window._streaming) {
+                            window._streaming = true;
+                        }
+                        setSendingState(true);
+
+                        // 按原顺序把事件喂回去：正常流程怎么建气泡，重放就怎么建
+                        events.forEach(function (ev) {
+                            try {
+                                window.chatStreamChunk(ev[0], ev[1]);
+                            } catch (err) {}
+                        });
+
+                        // 已经跑完却没有 done 事件（异常中断）→ 这里兜底解锁
+                        if (!snap.active && window._streaming) {
+                            window._streaming = false;
+                            setSendingState(false);
+                        }
+                    }).catch(function () {});
+                }
+
                 // 3. 绑定发送：点按钮 + 回车都走同一个函数
                 function sendMessage() {
                     const text = chatInput.value.trim();
                     if (!text) return;
-                    addMessage('user');            // 内部会清空输入框，所以 text 必须先存下来
                     if (!window.pywebview || !window.pywebview.api) {
                         systemHello('ERROR:The pywebview API is not available. Please use the main.pyw script to start the window, and do not open the page directly in the browser.');
                         return;
                     }
 
-                    // 先放一个占位气泡，流式分片到达后原地追加
-                    
-                    const reply = systemHello('……');
-                    window._streamReply = reply;
-                    window._streamReplyR     = null; 
-                    window._streamStarted = false;
-                    window._streamReaStarted = false;
+                    // 【新】发消息 = 立刻显示自己的气泡 + 丢进后端队列。
+                    //   不再因为"上一轮还没答完"就把消息拦掉：
+                    //   Python 那边有队列，先发的先答，后面的自动排队等着。
+                    chatInput.value = '';
+                    appendBubble('user', text, true);   // 用户气泡会正常存进历史
+
+                    // 占位气泡不在这里建：Python 每开始处理一条消息会推 turn_start，
+                    // 由 turn_start 统一建占位、重置流状态。
+                    // 这样连发多条时，每条消息都能对应自己那一段回答，不会串味
                     window.pywebview.api.chat(text).catch(function (err) {
-                        reply.textContent = '请求失败：' + err;
-                        saveHistory();
-                        window._streamReply = null;
+                        systemHello('请求失败：' + err);
                     });
                 }
                 chatForm.addEventListener('submit', function (e) {
@@ -572,9 +777,65 @@
                 
                 // Python 端用 evaluate_js 调用这个函数，把流式分片写进当前回复气泡
                 window.chatStreamChunk = function (kind, piece) {
-                    const reply = window._streamReply;
+
+                    // 【新】工具主动唤醒 AI 时，Python 先推一条 user_echo，
+                    // 内容是触发这次对话的原始事件（比如 QQ 私聊）。
+                    // 这里把它显示成一条普通的用户消息，用户才知道 AI 在回答什么。
+                    if (kind === 'user_echo') {
+                        window._streamSection = null;    // 打断上一段，让后面的正文开新气泡
+                        window._streamReply = null;
+                        window._streamStarted = false;
+                        window._streamReaStarted = false;
+                        window._streamRaw = '';
+                        window._streaming = true;        // 这轮还没结束，先锁住发送按钮
+                        setSendingState(true);
+                        appendBubble('user', piece, true);   // 存进历史，切页面回来也在
+                        saveHistory();
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        return;
+                    }
+
+                    // 后端每轮结束时把心情状态推过来：{enabled, mood, types}
+                    // enabled 为 false 表示心情工具被关了，标签要一起收起来
+                    if (kind === 'mood_update') {
+                        if (piece && typeof piece === 'object') {
+                            applyMoodState(piece.enabled, piece.mood, piece.types);
+                        }
+                        return;
+                    }
+
+                    // 【新】Python 开始处理队列里的下一条消息 → 开新一轮：
+                    //   重置所有流状态并放一个"……"占位气泡。
+                    //   连发多条时，每一轮回答都从这里开始，不会串进同一个气泡
+                    if (kind === 'turn_start') {
+                        window._streaming = true;
+                        setSendingState(true);
+                        window._streamReplyR = null;
+                        window._streamStarted = false;
+                        window._streamReaStarted = false;
+                        window._streamRaw = '';
+                        window._toolBubbles = {};
+                        window._streamSection = null;
+                        window._streamReply = appendBubble('system', '……', false);
+                        return;
+                    }
 
                     if (kind === 'content') {
+                        // 【新】分段规则：一段内容一个气泡。
+                        //   上一段不是正文（刚开头 / 刚思考完 / 刚调完工具）→ 这一段要开新气泡；
+                        //   还是正文段 → 继续往当前气泡里追加碎片。
+                        if (window._streamSection !== 'content') {
+                            // 只有当"占位气泡还没写过字"时才复用它（它就是准备装正文的）；
+                            // 占位已经写过内容或已封口，就新建一个追加到末尾
+                            if (!(window._streamReply && !window._streamStarted)) {
+                                window._streamReply = insertBubbleAt('system', null);
+                            }
+                            window._streamStarted = false;   // 让下面的初始化清掉占位里的"……"
+                            window._streamRaw     = '';
+                            window._streamSection = 'content';
+                        }
+
+                        const reply = window._streamReply;
                         if (!reply) return;
                         if (!window._streamStarted) {
                             reply.dataset.raw = '';
@@ -585,6 +846,14 @@
                         // 1. 拼接原始 Markdown 文本
                         window._streamRaw = (window._streamRaw || '') + piece;
                         reply.dataset.raw = window._streamRaw;
+
+                        // 【修】关键：先记住"渲染前用户是不是停在底部"。
+                        //  因为下面会整块重新渲染，内容高度一变，原来的 scrollTop 立刻就不在底部了；
+                        //  如果用渲染后的高度判断，就会永远误判成"用户不在底部"，
+                        //  从第二段开始再也不自动滚动 —— 表现就是长回答看着"说一半就停了"，
+                        //  其实后面的字还在下面继续长，只是你看不到
+                        const wasAtBottom =
+                            (chatContainer.scrollHeight - chatContainer.scrollTop - chatContainer.clientHeight) < 40;
 
                         // 2. 重新解析渲染 HTML
                         if (window.marked) {
@@ -598,56 +867,330 @@
                         } else {
                             reply.textContent += piece;
                         }
-                        
-                        //chatContainer.scrollTop = chatContainer.scrollHeight;
-                        
-                    } else if (kind === 'done') {
-                        saveHistory();
-                        window._streamReply = null;
-                        window._streamStarted = false;
-                        window._streamRaw = '';     // 重置缓存
-    
-                    } else if (kind === 'error') {
-                        if (reply) reply.textContent = '请求失败：' + piece;
-                        if (window._streamReplyR) {
-                            window._streamReplyR.classList.remove('streaming');
+
+                        // 4. 渲染前就在底部，渲染后继续跟随到底
+                        if (wasAtBottom) {
+                            chatContainer.scrollTop = chatContainer.scrollHeight;
                         }
+
+                    } else if (kind === 'done') {
+                        // 工具黄色块收尾：执行中的虚线边框去掉
+                        Object.keys(window._toolBubbles || {}).forEach(function (k) {
+                            window._toolBubbles[k].classList.remove('running');
+                        });
+                        // 【新】一轮里可能有多个思考气泡，全部退出"流式展开"状态
+                        chatContainer.querySelectorAll('.bubble.reason.streaming').forEach(function (el) {
+                            el.classList.remove('streaming');
+                        });
+                        // 【新】占位气泡从头到尾没被写过内容（这一轮没正文），删掉它，别留个干巴巴的"……"
+                        if (window._streamReply && !window._streamStarted) {
+                            window._streamReply.remove();
+                        }
+                        // 【新】这一轮收尾了：摘掉气泡的"未收尾"标记，历史才允许保存它们
+                        chatContainer.querySelectorAll('.bubble[data-turn]').forEach(function (el) {
+                            delete el.dataset.turn;
+                        });
                         saveHistory();
+                        ackStreamDone();   // 【新】告诉后端：这一轮已收全，不用再重放
                         window._streamReply      = null;
                         window._streamReplyR     = null;
                         window._streamStarted    = false;
                         window._streamReaStarted = false;
+                        window._streamRaw        = '';     // 重置缓存
+                        window._toolBubbles      = {};     // 清掉工具块映射
+                        window._streamSection    = null;   // 【新】本轮段落状态归零
+                        window._streaming        = false;  // 【修】回答结束，允许发送下一条
+                        setSendingState(false);
+    
+                    } else if (kind === 'error') {
+                        // 【新】错误信息单独占一个气泡：当前正文还在写就另起一个，避免把已写内容覆盖掉
+                        if (!window._streamReply || window._streamStarted) {
+                            window._streamReply = insertBubbleAt('system', null);
+                        }
+                        window._streamReply.textContent = '请求失败：' + piece;
+                        window._streamStarted = true;
+                        // 所有思考气泡都结束流式展开
+                        chatContainer.querySelectorAll('.bubble.reason.streaming').forEach(function (el) {
+                            el.classList.remove('streaming');
+                        });
+                        // 工具块也别一直挂着虚线
+                        Object.keys(window._toolBubbles || {}).forEach(function (k) {
+                            window._toolBubbles[k].classList.remove('running');
+                        });
+                        // 出错也算这一轮结束：同样摘掉标记再保存
+                        chatContainer.querySelectorAll('.bubble[data-turn]').forEach(function (el) {
+                            delete el.dataset.turn;
+                        });
+                        saveHistory();
+                        ackStreamDone();   // 【新】出错也算这一轮结束，清掉后端重放缓存
+                        window._streamReply      = null;
+                        window._streamReplyR     = null;
+                        window._streamStarted    = false;
+                        window._streamReaStarted = false;
+                        window._streamRaw        = '';     // 【修】失败也要清缓存，避免污染下一条回复
+                        window._toolBubbles      = {};     // 清掉工具块映射
+                        window._streamSection    = null;   // 【新】段落状态归零
+                        window._streaming        = false;  // 【修】解除"回答中"状态
+                        setSendingState(false);
                     }
                     else if (kind === 'reasoning') {
-                        let replyR = window._streamReplyR;
-
-                        if (!replyR) {
-                            // 首次收到思考内容：创建气泡，插到"当前系统回复占位"之前
-                            // → 无论历史多长，思考气泡都紧随本条用户消息
-                            replyR = insertBubbleAt('reason', window._streamReply);
-                            window._streamReplyR     = replyR;
+                        // 【新】上一段不是思考（刚开头 / 正文之后 / 工具之后）→ 开一个新的思考气泡
+                        if (window._streamSection !== 'reason') {
+                            // 正文已经写过内容，说明正文段结束了，把它"封口"：
+                            // 之后新建的气泡都追加到末尾，排在这段正文后面
+                            if (window._streamReply && window._streamStarted) {
+                                window._streamReply = null;
+                            }
+                            // 插到"还没写字的正文占位"之前 → 顺序：思考 → 工具块 → 正文
+                            window._streamReplyR     = insertBubbleAt('reason', window._streamReply);
                             window._streamReaStarted = false;
+                            window._streamSection    = 'reason';
                         }
 
-                        if (!window._streamReaStarted) {   // 首段思考，清掉可能是空的初始内容
+                        const replyR = window._streamReplyR;
+                        if (!replyR) return;
+
+                        if (!window._streamReaStarted) {   // 新气泡首次写，清一下（保险）
                             replyR.textContent = '';
                             window._streamReaStarted = true;
                         }
 
+                        // 追加前先判断用户是不是停在底部（同上：追加会改变高度，事后判断会失真）
+                        const reaAtBottom =
+                            (chatContainer.scrollHeight - chatContainer.scrollTop - chatContainer.clientHeight) < 40;
+
                         replyR.textContent += piece;
-                        //chatContainer.scrollTop = chatContainer.scrollHeight;
+
+                        // 【修】思考段也要跟着滚，否则思考一长，新内容就在可视区外面
+                        if (reaAtBottom) {
+                            chatContainer.scrollTop = chatContainer.scrollHeight;
+                        }
                     }
-                    // kind === 'reasoning' 暂时忽略，需要的话可以单独渲染成思考气泡
+                    else if (kind === 'tool_start') {
+                        // 模型开始调工具：新建一个黄色块，或给已有的块补上工具名
+                        const idx = (piece && typeof piece.index === 'number') ? piece.index : 0;
+                        window._toolBubbles = window._toolBubbles || {};
+                        let card = window._toolBubbles[idx];
+
+                        if (!card) {
+                            // 【新】工具块的落点：正文还没开始写 → 插在占位之前；
+                            //       正文已经写过了 → 先封口，工具块追加到正文后面
+                            if (window._streamReply && window._streamStarted) {
+                                window._streamReply = null;
+                            }
+                            card = insertBubbleAt('tool', window._streamReply);
+                            card.classList.add('running');       // 执行中：虚线边框
+
+                            const title = document.createElement('div');
+                            title.className = 'tool-title';
+                            title.textContent = '工具调用：准备中…';
+                            card.appendChild(title);
+
+                            window._toolBubbles[idx] = card;
+                        }
+
+                        // 工具名是后一片碎片才到的：拿到了就把标题换成真实名字
+                        if (piece && piece.name) {
+                            card.querySelector('.tool-title').textContent = '工具调用：' + piece.name;
+                        }
+                        window._streamSection = 'tool';
+                        syncToolRaw(card);
+
+                    }
+                    else if (kind === 'tool_args_part') {
+                        // 工具参数的 JSON 是逐段到达的：累加进卡片 dataset，再刷新"参数"这一行
+                        const idx = (piece && typeof piece.index === 'number') ? piece.index : 0;
+                        const card = (window._toolBubbles || {})[idx];
+                        if (!card) return;                       // 没收到 tool_start 就忽略，防脏数据
+
+                        card.dataset.args = (card.dataset.args || '') + (piece.chunk || '');
+                        getToolLine(card, 'tool-args').textContent = '参数：' + shortText(card.dataset.args);
+                        window._streamSection = 'tool';
+                        syncToolRaw(card);
+
+                    }
+                    else if (kind === 'tool_result') {
+                        // 工具执行完毕：去掉虚线边框，把结果写进"结果"这一行
+                        const idx = (piece && typeof piece.index === 'number') ? piece.index : 0;
+                        window._toolBubbles = window._toolBubbles || {};
+                        let card = window._toolBubbles[idx];
+
+                        if (!card) {
+                            // 极端情况：结果比开始事件先到，补建一个块，避免结果丢失
+                            if (window._streamReply && window._streamStarted) {
+                                window._streamReply = null;
+                            }
+                            card = insertBubbleAt('tool', window._streamReply);
+                            const title = document.createElement('div');
+                            title.className = 'tool-title';
+                            title.textContent = '工具调用：' + ((piece && piece.name) || '未知工具');
+                            card.appendChild(title);
+                            window._toolBubbles[idx] = card;
+                        }
+
+                        card.classList.remove('running');
+                        getToolLine(card, 'tool-result').textContent =
+                            '结果：' + shortText(piece ? piece.result : '');
+                        window._streamSection = 'tool';
+                        syncToolRaw(card);
+                    }
                 };
+
+                // 【新】离开页面（切到工具管理 / 刷新 / 关窗口）时照常存一次历史；
+                //   本轮还没收尾的气泡带 data-turn，saveHistory 会自动跳过它们，
+                //   回来时由后端重放补全，所以既不会存半截内容，也不会把气泡存丢
+                window.addEventListener('pagehide', function () {
+                    saveHistory();
+                });
 
                 // 从 bj.html 返回或重新加载时，先把本地保存的聊天记录渲染出来
                 restoreHistory();
-                 
-                
 
+                // 【新】再问后端有没有"这一轮还没送到页面"的流式事件（切过页面就会有）
+                // 重放完成后再跟后端核对一次历史：本地缓存被清掉/不全时用后端补齐
+                function resumeThenSync() {
+                    Promise.resolve(resumeStreamIfAny()).then(syncHistoryFromBackend);
+                }
+
+                if (window.pywebview && window.pywebview.api) {
+                    resumeThenSync();
+                } else {
+                    // pywebview 的桥接对象可能比脚本晚一点注入，等它就绪再问
+                    window.addEventListener('pywebviewready', resumeThenSync);
+                }
+                 
                 // 暴露给外部（比如 AI 回复时调用）
                 window.addMessage = addMessage;
                 window.clearChat = clearChat;
+
+                // ================= 心情标签 =================
+                // 心情由 AI 调用 nood 工具设置，存在后端 AI._mood 里。
+                // 是否显示标签由"心情工具"开关决定：
+                //   开 → 显示标签（没设置过就显示"未设置"）
+                //   关 → 标签整个移除
+                // 数据来源两条路：
+                //   1. 后端每轮结束主动推 mood_update（主路，和流式回答同一条通道）
+                //   2. 前端定时拉 is_mood_enabled + get_mood（兜底，防止推送丢失）
+
+                function removeMoodLabel() {
+                    const el = document.getElementById('nood');
+                    if (el) el.remove();
+                }
+
+                // 根据心情类型给标签上色。
+                // 优先级：负面 > 正面 > 平淡 —— 多种类型同时存在时，
+                // 用最需要注意的那个颜色，避免"又丧又开心"时显示成开心色。
+                function applyMoodColor(el, types) {
+                    el.classList.remove('mood-right', 'mood-bland', 'mood-negative');
+                    const list = Array.isArray(types) ? types : [];
+                    if (list.indexOf('negative') >= 0) {
+                        el.classList.add('mood-negative');
+                    } else if (list.indexOf('right') >= 0) {
+                        el.classList.add('mood-right');
+                    } else if (list.indexOf('bland') >= 0) {
+                        el.classList.add('mood-bland');
+                    }
+                    // 一个都没有 → 保持默认灰色
+                }
+
+                function setMoodLabel(mood, types) {
+                    let el = document.getElementById('nood');
+                    if (!el) {
+                        el = document.createElement('div');
+                        el.id = 'nood';
+                        document.body.appendChild(el);
+                    }
+                    el.textContent = mood ? ('心情：' + mood) : '心情：未设置';
+                    applyMoodColor(el, types);
+                    dbg('标签已写入: ' + el.textContent + ' class=' + el.className);
+                    return el;
+                }
+
+                // 调试打点：写到后端 debug_front.log。
+                // 前端没有控制台，出问题时完全看不到线索，加这个只为排查。
+                function dbg(msg) {
+                    try {
+                        if (window.pywebview && window.pywebview.api &&
+                            typeof window.pywebview.api.write_log === 'function') {
+                            window.pywebview.api.write_log('[mood] ' + msg);
+                        }
+                    } catch (e) {}
+                }
+
+                // 等待 pywebview 桥接就绪。
+                // 不能只靠 pywebviewready 事件：如果事件在脚本执行前就已经触发过，
+                // 监听器永远等不到，心情同步就此不再启动 —— 标签自然一直不出现。
+                // 所以用轮询兜底，最多等 10 秒。
+                function waitForApi(callback, tries) {
+                    tries = tries || 0;
+                    if (window.pywebview && window.pywebview.api) {
+                        dbg('桥接已就绪，第 ' + tries + ' 次探测成功');
+                        callback();
+                        return;
+                    }
+                    if (tries > 100) {
+                        dbg('等待桥接超时（10 秒），放弃');
+                        return;
+                    }
+                    setTimeout(function () { waitForApi(callback, tries + 1); }, 100);
+                }
+
+                // 统一入口：enabled 决定显不显示，mood 决定文字，types 决定底色
+                function applyMoodState(enabled, mood, types) {
+                    if (!enabled) {
+                        if (document.getElementById('nood')) dbg('工具关闭 → 移除标签');
+                        removeMoodLabel();
+                        return;
+                    }
+                    setMoodLabel(mood || '', types || []);
+                }
+
+                function refreshMood() {
+                    if (!window.pywebview || !window.pywebview.api) return;
+                    // 方法不存在时是同步抛错，不会被 .catch 接住，所以整段包起来
+                    try {
+                        const api = window.pywebview.api;
+
+                        // 能力检测：后端可能还是旧版本，没有这些方法。
+                        // 缺 is_mood_enabled 时按"开启"处理（能显示总比不显示好），
+                        // 缺 get_mood 时按"没有心情"处理，绝不因为一个方法不存在就整段失败。
+                        const enabledPromise = (typeof api.is_mood_enabled === 'function')
+                            ? api.is_mood_enabled()
+                            : Promise.resolve(true);
+                        const moodPromise = (typeof api.get_mood === 'function')
+                            ? api.get_mood()
+                            : Promise.resolve('');
+                        const typesPromise = (typeof api.get_mood_type === 'function')
+                            ? api.get_mood_type()
+                            : Promise.resolve([]);
+
+                        Promise.all([enabledPromise, moodPromise, typesPromise]).then(function (res) {
+                            dbg('拉取成功 enabled=' + res[0] + ' mood=' + JSON.stringify(res[1]) + ' types=' + JSON.stringify(res[2]));
+                            applyMoodState(res[0], res[1], res[2]);
+                        }).catch(function (err) {
+                            dbg('拉取失败: ' + err);
+                        });
+                    } catch (e) {
+                        // 桥接还没就绪，下一轮再试
+                        dbg('调用异常: ' + e);
+                    }
+                }
+
+                let _moodSyncStarted = false;
+
+                function startMoodSync() {
+                    // 事件和轮询都可能触发，加锁避免定时器注册两遍
+                    if (_moodSyncStarted) return;
+                    _moodSyncStarted = true;
+                    dbg('startMoodSync 启动');
+                    refreshMood();
+                    // 3 秒拉一次兜底（工具开关可能刚在工具管理页被改）
+                    setInterval(refreshMood, 3000);
+                }
+
+                // 用轮询等桥接；同时保留事件监听作为加速手段
+                window.addEventListener('pywebviewready', startMoodSync);
+                waitForApi(startMoodSync);
             })();
         </script>
     </body>

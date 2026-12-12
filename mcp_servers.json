@@ -1,0 +1,12 @@
+{
+  "servers": {
+    "QQAI": {
+      "command": "C:/python/python.exe",
+      "args": [
+        "d:/wedo/电脑/项目/LBAG/tools/QQAI.py"
+      ],
+      "enabled": true,
+      "description": "通过 NapCat 操作 QQ"
+    }
+  }
+}

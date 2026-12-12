@@ -3,3 +3,10 @@ plugins/*
 a.py
 RunWsbx.py
 .vscode/*
+tools/*.log
+.trae-html-share-packages/*
+tools/__pycache__/*
+data/*
+*.log
+messages.*
+
