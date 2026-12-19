@@ -3,10 +3,51 @@
     "QQAI": {
       "command": "C:/python/python.exe",
       "args": [
-        "d:/wedo/电脑/项目/LBAG/tools/QQAI.py"
+        "d:/wedo/电脑/项目/LBAG/tools/QQAI/QQAI.py"
+      ],
+      "enabled": false,
+      "description": "通过 NapCat 操作 QQ"
+    },
+    "office": {
+      "command": "C:/python/python.exe",
+      "args": [
+        "d:/wedo/电脑/项目/LBAG/tools/customTool/office/server.py"
       ],
       "enabled": true,
-      "description": "通过 NapCat 操作 QQ"
+      "description": "读写 Office 文档。读：Word/文本/PDF（read_doc）、Excel/CSV（read_sheet）、PPT（read_slide）；写：write_doc / write_sheet / write_slide，可生成 docx、xlsx、pptx、csv、pdf、txt、html 等"
+    },
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@latest",
+        "--browser",
+        "msedge"
+      ],
+      "enabled": true,
+      "persistent": true,
+      "description": "浏览器自动化（微软官方 Playwright MCP）。用本机 Edge 打开网页、点击、填表、截图、抓控制台和网络请求"
+    },
+    "context7": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@upstash/context7-mcp"
+      ],
+      "enabled": true,
+      "description": "Context7：查第三方库/框架的最新官方文档和代码示例（免 token，偶尔限流）"
+    },
+    "github": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-github"
+      ],
+      "enabled": false,
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "在这里填你的 GitHub Personal Access Token"
+      },
+      "description": "GitHub 仓库操作：读写文件、建 issue/PR、搜代码等。需要 Personal Access Token，填好 env 再打开开关"
     }
   }
 }

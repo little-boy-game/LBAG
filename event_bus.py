@@ -29,6 +29,20 @@ import os
 import time
 import uuid
 
+# 日志用法和 main.pyw 一致（GreatLogger），统一放项目下的 logs/ 目录。
+# 这里用 "alw"（追加）而不是 "beh"：本模块会被 QQ 监听、MCP 工具这些
+# 独立子进程 import，进程退出时内存里的日志就没了，必须即时落盘。
+from GreatLogger import Logger as log
+
+LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+os.makedirs(LOG_DIR, exist_ok=True)
+
+logger = log(
+    method="alw",
+    logname=os.path.join(LOG_DIR, "event_bus.log"),
+    lang="zh",
+)
+
 # 事件队列文件，放在项目根目录，和 main.pyw 同级
 EVENT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "events.jsonl")
 
@@ -52,6 +66,7 @@ def push_event(text, source="tool", **extra):
     # 多个工具进程同时写不会互相截断
     with open(EVENT_FILE, "a", encoding="utf-8") as f:
         f.write(json.dumps(event, ensure_ascii=False) + "\n")
+    logger.info("写入事件 source=%s id=%s 内容长度=%d" % (source, event["id"], len(event["text"])))
     return event["id"]
 
 
@@ -74,8 +89,10 @@ def take_events():
                 try:
                     events.append(json.loads(line))
                 except json.JSONDecodeError:
-                    pass   # 半行/坏行直接跳过，不影响其它事件
-    except OSError:
+                    # 半行/坏行直接跳过，不影响其它事件
+                    logger.warning("事件队列里有坏行，已跳过: %s" % line[:80])
+    except OSError as e:
+        logger.error("读取事件队列失败: %s" % e)
         return []
 
     try:
@@ -87,4 +104,6 @@ def take_events():
         except OSError:
             pass
 
+    if events:
+        logger.info("取出事件 %d 条" % len(events))
     return events

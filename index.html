@@ -100,6 +100,7 @@
         }
         #inputline{
             flex: 1;                /* 【修】原来 width:80% 配 padding 会溢出 */
+            min-width: 0;
             height: 80px;           /* 约 3 行，超出后框内滚动 */
             background-color: #f0f0f0;
             border-radius: 10px;
@@ -114,7 +115,47 @@
             font-family: inherit;
             display: block;
             overflow-y: auto;
+            /* 输入框改成 contenteditable 后，靠这两行保持 textarea 的换行效果 */
+            white-space: pre-wrap;
+            word-break: break-word;
+            cursor: text;
         }
+        /* contenteditable 没有原生 placeholder，用空状态伪元素模拟 */
+        #inputline:empty::before{
+            content: attr(data-placeholder);
+            color: #888888;
+            pointer-events: none;
+        }
+        #inputline:focus{ border-color: #8aa8d8; }
+
+        /* 输入框里的文件引用标签：显示文件名，title 里保存完整路径 */
+        #inputline .file-ref{
+            display: inline-flex;
+            align-items: center;
+            max-width: 260px;
+            margin: 0 2px;
+            padding: 0 5px;
+            line-height: 20px;
+            color: #315b91;
+            background: #e3edfb;
+            border: 1px solid #b5cbea;
+            border-radius: 5px;
+            vertical-align: baseline;
+            white-space: nowrap;
+            user-select: none;
+        }
+        #inputline .file-ref-name{
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #inputline .file-ref-remove{
+            margin-left: 6px;
+            color: #66809f;
+            cursor: pointer;
+            font-size: 16px;
+            line-height: 16px;
+        }
+        #inputline .file-ref-remove:hover{ color: #c43d3d; }
         #inputbutn{
             width: 90px;
             height: 40px;
@@ -129,6 +170,29 @@
         }
         #inputbutn:hover{ background-color: #727272; color: #ffffff; }
         #inputbutn p{ margin: 0; }
+
+        /* 右侧按钮列：上传在上、发送在下，竖着排。
+           两个按钮 32 + 8(间距) + 40 = 80px，正好和输入框同高，不会把输入区撑变形 */
+        #sendBtns{
+            display: flex;
+            flex-direction: column;   /* 关键：竖排，上传自然落在发送上面 */
+            gap: 8px;
+            flex: 0 0 auto;
+        }
+        #uploadBtn{
+            width: 90px;
+            height: 32px;
+            background-color: #f0f0f0;
+            border-radius: 10px;
+            cursor: pointer;
+            color: #000000;
+            font-size: 14px;
+            transition: background-color, color 0.3s ease;
+            border: 1px solid #d0d0d0;
+            flex: 0 0 auto;
+        }
+        #uploadBtn:hover{ background-color: #727272; color: #ffffff; }
+        #uploadBtn p{ margin: 0; }
 
         /* 【修】#chat 原来 height:80% + bottom:10px 互相冲突，
            且会被 #down 盖住。改为 top 到底部输入区之间自动撑满 */
@@ -343,7 +407,7 @@
         }
         /* 心情类型决定标签底色，对应 AI 调用 nood 时传的 type 值 */
         #nood.mood-right    { background-color: #2e9e5b; }   /* right  ：正面 */
-        #nood.mood-bland    { background-color: #757575; }   /* bland  ：平淡 */
+        #nood.mood-bland    { background-color: #c5b100; }   /* bland  ：平淡 */
         #nood.mood-negative { background-color: #d64545; }   /* negative：负面 */
         </style>
     </head>
@@ -377,10 +441,21 @@
             </div>
             <div id="down">
                 <form id="chatForm">
-                    <textarea id="inputline" placeholder="请输入内容（Enter 发送，Ctrl+Enter 换行）"></textarea>
-                    <button id="inputbutn" type="submit">
-                        <p>发送</p>
-                    </button>
+                    <!-- contenteditable 才能像 Trae 一样在文字中间插入文件引用标签；
+                         普通 textarea 只能存纯文字，放不下这种块。 -->
+                    <div id="inputline" contenteditable="true" role="textbox" aria-multiline="true"
+                         data-placeholder="请输入内容（Enter 发送，Ctrl+Enter 换行）"></div>
+                    <div id="sendBtns">
+                        <!-- 上传按钮：只搭好了位置（在发送正上方），功能由你自己接。
+                             注意必须写 type="button"，否则在 form 里会被当成提交按钮，一点就发出去了。
+                             自己接功能时给 #uploadBtn 绑 click 即可。 -->
+                        <button id="uploadBtn" type="button" onclick="goonChat()">
+                            <p>上传</p>
+                        </button>
+                        <button id="inputbutn" type="submit">
+                            <p>发送</p>
+                        </button>
+                    </div>
                 </form>
             </div>
         </div>
@@ -605,12 +680,127 @@
                     return bubble;
                 }
 
+                // 把 contenteditable 输入区转成要发送的纯文本。
+                // 文件引用标签分两种：
+                //   图片 → 只给路径（图片本体走后端 base64 通道）
+                //   文本 → 路径 + 完整文件内容一起发，AI 才读得到内容
+                function readInputText() {
+                    // 文件内容先换成占位符，最后再原样填回去。
+                    // 否则下面的"去行尾空格 / 合并连续空行"会把文件内容也一起改掉，
+                    // 文本必须完整，一个字都不能动。
+                    const fileBlocks = [];
+
+                    function readNode(node) {
+                        if (node.nodeType === Node.TEXT_NODE) return node.nodeValue;
+                        if (node.nodeType !== Node.ELEMENT_NODE) return '';
+
+                        // 整个标签只贡献一个路径，不读里面用于显示的文件名和 ×
+                        if (node.classList.contains('file-ref')) {
+                            const p = node.dataset.path || '';
+                            if (node.dataset.kind === 'text' && node.dataset.content != null) {
+                                const token = 'FILE' + fileBlocks.length + '';
+                                fileBlocks.push({ token: token, content: node.dataset.content });
+                                return '`' + p + '`' + token;
+                            }
+                            return '`' + p + '`';
+                        }
+                        if (node.tagName === 'BR') return '\n';
+
+                        let text = '';
+                        node.childNodes.forEach(function (child) {
+                            text += readNode(child);
+                        });
+                        // 浏览器在 contenteditable 里常用 div / p 表示一行
+                        if (node !== chatInput && (node.tagName === 'DIV' || node.tagName === 'P')) {
+                            text += '\n';
+                        }
+                        return text;
+                    }
+
+                    let text = readNode(chatInput)
+                        .replace(/\u00a0/g, ' ')       // 标签后的占位空格还原成普通空格
+                        .replace(/[ \t]+\n/g, '\n')    // 去掉每行末尾多余空格
+                        .replace(/\n{3,}/g, '\n\n')    // 最多保留一个空行
+                        .trim();
+
+                    // 占位符换回完整文件内容（原样，不做任何空白处理）
+                    fileBlocks.forEach(function (b) {
+                        text = text.replace(
+                            b.token,
+                            '\n文件内容（完整，未截断）：\n<<<<文件开始>>>>\n' + b.content + '\n<<<<文件结束>>>>\n'
+                        );
+                    });
+                    return text;
+                }
+
+                // 在当前光标位置插入一个文件引用标签；光标不在输入框时就追加到末尾。
+                // file 是后端 select_file 的返回：{path, name, type, content}
+                //   type='image' → 图片，标签只带路径
+                //   type='text'  → content 是完整文本，发送时随消息一起带上
+                function insertFileReference(file) {
+                    const path = typeof file === 'string' ? file : (file && file.path);
+                    if (!path) return;
+
+                    // 同一个文件只插一次，避免重复点上传后满屏都是相同标签
+                    const exists = Array.from(chatInput.querySelectorAll('.file-ref'))
+                        .some(function (chip) { return chip.dataset.path === path; });
+                    if (exists) {
+                        chatInput.focus();
+                        return;
+                    }
+
+                    const fileName = path.split(/[\\/]/).pop() || path;
+                    const chip = document.createElement('span');
+                    chip.className = 'file-ref';
+                    chip.contentEditable = 'false';    // 整个标签是一个整体，不会在标签内部输入文字
+                    chip.dataset.path = path;          // 真正发送时使用的是这里的完整路径
+                    chip.dataset.kind = (file && file.type) || 'text';
+                    if (file && file.type === 'text' && typeof file.content === 'string') {
+                        chip.dataset.content = file.content;   // 完整文件内容，发送时原样带上
+                    }
+                    chip.title = path + (file && file.type === 'text'
+                        ? '\n文本文件，发送时会附带完整内容' : '');
+
+                    const name = document.createElement('span');
+                    name.className = 'file-ref-name';
+                    name.textContent = fileName;       // 界面上只显示短文件名
+
+                    const remove = document.createElement('span');
+                    remove.className = 'file-ref-remove';
+                    remove.textContent = '×';
+                    remove.title = '移除此文件引用';
+
+                    chip.appendChild(name);
+                    chip.appendChild(remove);
+
+                    chatInput.focus();
+                    const selection = window.getSelection();
+                    let range = selection.rangeCount ? selection.getRangeAt(0) : null;
+                    if (!range || !chatInput.contains(range.commonAncestorContainer)) {
+                        range = document.createRange();
+                        range.selectNodeContents(chatInput);
+                        range.collapse(false);
+                    }
+
+                    range.deleteContents();
+                    range.insertNode(chip);
+
+                    // 标签后留一个空格，并把光标移过去，方便继续输入普通文字
+                    const spacer = document.createTextNode('\u00a0');
+                    chip.parentNode.insertBefore(spacer, chip.nextSibling);
+                    range.setStartAfter(spacer);
+                    range.collapse(true);
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                    chatInput.focus();
+                }
+
                 // 1. 动态增加气泡
                 function addMessage(role) {
-                    const text = chatInput.value.trim();
+                    const text = readInputText();
                     if (!text) return;
                     appendBubble(role, text);
-                    chatInput.value = '';
+                    chatInput.textContent = '';
                 }
                 function setMessage(role,text,index) {  // 修改已有消息内容
                     const bubble = chatContainer.querySelector('.bubble.' + role + ':nth-child(' + (index + 1) + ')');
@@ -738,7 +928,7 @@
 
                 // 3. 绑定发送：点按钮 + 回车都走同一个函数
                 function sendMessage() {
-                    const text = chatInput.value.trim();
+                    const text = readInputText();
                     if (!text) return;
                     if (!window.pywebview || !window.pywebview.api) {
                         systemHello('ERROR:The pywebview API is not available. Please use the main.pyw script to start the window, and do not open the page directly in the browser.');
@@ -748,7 +938,7 @@
                     // 【新】发消息 = 立刻显示自己的气泡 + 丢进后端队列。
                     //   不再因为"上一轮还没答完"就把消息拦掉：
                     //   Python 那边有队列，先发的先答，后面的自动排队等着。
-                    chatInput.value = '';
+                    chatInput.textContent = '';
                     appendBubble('user', text, true);   // 用户气泡会正常存进历史
 
                     // 占位气泡不在这里建：Python 每开始处理一条消息会推 turn_start，
@@ -765,13 +955,27 @@
                 chatInput.addEventListener('keydown', function (e) {
                     if (e.key !== 'Enter' || e.isComposing) return;   // 输入法选词时交给输入法处理
                     if (e.ctrlKey || e.metaKey) {
-                        // Ctrl+Enter：自己插入换行（浏览器默认不一定给换行）
+                        // contenteditable 没有 setRangeText，直接在当前光标插入换行文本
                         e.preventDefault();
-                        chatInput.setRangeText('\n', chatInput.selectionStart, chatInput.selectionEnd, 'end');
+                        document.execCommand('insertText', false, '\n');
                         return;
                     }
                     e.preventDefault();          // 单独 Enter：发送
                     sendMessage();
+                });
+                // 粘贴时只保留纯文字，避免把其他网页的样式、脚本一起带进输入框
+                chatInput.addEventListener('paste', function (e) {
+                    e.preventDefault();
+                    const text = e.clipboardData.getData('text/plain');
+                    document.execCommand('insertText', false, text);
+                });
+                // 点引用标签右边的 ×：只删这个文件，不影响输入框里的其他文字
+                chatInput.addEventListener('click', function (e) {
+                    const remove = e.target.closest('.file-ref-remove');
+                    if (!remove) return;
+                    const chip = remove.closest('.file-ref');
+                    if (chip) chip.remove();
+                    chatInput.focus();
                 });
 
                 
@@ -1191,6 +1395,28 @@
                 // 用轮询等桥接；同时保留事件监听作为加速手段
                 window.addEventListener('pywebviewready', startMoodSync);
                 waitForApi(startMoodSync);
+
+
+
+                // 【修】必须挂到 window 上：HTML 里的 onclick="goonChat()" 是在全局作用域找函数，
+                // 而这个函数原本定义在 (function(){})() 闭包内部，全局访问不到，
+                // 所以点按钮什么都不发生、选择框也弹不出来。
+                window.goonChat = function () {
+                    // 桥接没就绪时直接调 api 会抛错，这里加个判断兜底
+                    if (!window.pywebview || !window.pywebview.api ||
+                        typeof window.pywebview.api.select_file !== 'function') {
+                        dbg('桥接未就绪，select_file 不可用');
+                        return;
+                    }
+                    window.pywebview.api.select_file().then(function (res) {
+                        // 取消选择时后端返回 null，不需要插入任何标签
+                        if (!res || !res.path) return;
+                        insertFileReference(res);
+                        dbg('已插入文件引用: ' + res.path + ' 类型=' + (res.type || '?'));
+                    }).catch(function (err) {
+                        dbg('选择文件失败: ' + err);
+                    });
+                };
             })();
         </script>
     </body>

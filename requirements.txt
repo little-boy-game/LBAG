@@ -1,0 +1,14 @@
+# LBAG 项目 Python 依赖清单（安装器会用 pip 安装本文件）
+# 说明：多数包只给版本下界，避免与已装环境冲突；首次安装请保证网络可达。
+
+openai>=1.40
+pywebview>=6.0
+Babel
+filetype
+PyAutoGUI
+sys-lang
+mcp>=1.0,<3
+napcat-sdk
+GreatLogger
+Pillow
+arrow

@@ -1,6 +1,7 @@
 __pycache__/*
 plugins/*
 a.py
+s.py
 RunWsbx.py
 .vscode/*
 tools/*.log
@@ -10,3 +11,7 @@ data/*
 *.log
 messages.*
 
+pyautogui_raw.png
+.trae/*
+installer/*
+build_release.py

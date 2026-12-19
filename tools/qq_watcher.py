@@ -49,8 +49,32 @@ WATCH_GROUP = False
 # 之后用它判断群消息里"是不是在 @ 我"。
 _SELF = {"qq": ""}
 
-# 日志文件，方便排查"为什么没唤起"
-LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "qq_watcher.log")
+# 日志文件，方便排查"为什么没唤起"。统一放项目下的 logs/ 目录
+LOG_FILE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "qq_watcher.log"
+)
+os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
+
+# =============================================================
+# 日志组件
+# -------------------------------------------------------------
+# 和 main.pyw 一样用 GreatLogger，日志写到项目下的 logs/qq_watcher.log。
+# 用 "alw"（追加）而不是 main.pyw 的 "beh"：本进程是常驻的，但随时可能被
+# 父进程 terminate() 杀掉，内存里没 save 的日志会一起消失，追加写才保得住。
+# try/except 兜底：日志库不可用也不能让监听器起不来。
+# =============================================================
+try:
+    from GreatLogger import Logger as log
+    logger = log(method="alw", logname=LOG_FILE, lang="zh")
+except Exception:
+    class _NoLogger:
+        """日志不可用时的空实现，保证 logger.xxx() 不会抛错"""
+        def info(self, msg): pass
+        def warning(self, msg): pass
+        def error(self, msg): pass
+        def debug(self, msg): pass
+
+    logger = _NoLogger()
 
 
 def _at_me(event) -> bool:
@@ -92,14 +116,11 @@ def _log(msg):
     """日志同时写 stdout 和 qq_watcher.log。
 
     父进程用 DEVNULL 接住了 stdout，所以出问题时只能靠这个文件排查。
+    真正落盘交给 GreatLogger（和 main.pyw 一致），时间戳由它补，
+    这里只在 stdout 那行前保留一个时刻，方便肉眼对照。
     """
-    line = "[%s] %s" % (time.strftime("%H:%M:%S"), msg)
-    print(line, flush=True)
-    try:
-        with open(LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
-    except Exception:
-        pass
+    print("[%s] %s" % (time.strftime("%H:%M:%S"), msg), flush=True)
+    logger.info(msg)
 
 
 async def listen():
