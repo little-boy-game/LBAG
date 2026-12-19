@@ -12,3 +12,17 @@ napcat-sdk
 GreatLogger
 Pillow
 arrow
+
+# ==== 启动必需（AI.py / main.pyw 顶层 import，缺了程序直接起不来）====
+filelock
+requests
+
+# ==== office MCP 服务依赖（生成/读取 Word Excel PPT PDF 用）====
+python-docx
+openpyxl
+python-pptx
+pypdf
+odfpy
+olefile
+xlrd
+pywin32

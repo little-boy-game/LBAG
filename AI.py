@@ -62,17 +62,29 @@ CUSTOM_TOOL_HELP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data/config.json")
 
 def load_config():
+    """读取 data/config.json。
+
+    任何读取失败都返回空字典，绝不让配置问题阻断程序启动：
+      - 文件不存在（首次运行）→ {}
+      - 文件内容为空 / 不是合法 JSON → {}
+    """
     try:
-        with FileLock(CONFIG_FILE, timeout=10):
-            with open(CONFIG_FILE, "r") as f:
-                config = json.load(f)
+        # 注意：必须锁 .lock 旁路文件，不能直接锁配置文件本身。
+        # filelock 3.20 加锁时用 O_TRUNC 打开、解锁时还会 unlink，
+        # 直接把 CONFIG_FILE 当锁目标会导致"读一次就被清空并删除"。
+        with FileLock(CONFIG_FILE + ".lock", timeout=10):
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
     except TimeoutError:
         if PopWindow.askretrycancel("超时", "读取配置文件超时，是否重试？"):
             return load_config()
-        else:
-            sys.exit(1)
-        
-    return config
+        sys.exit(1)
+    except FileNotFoundError:
+        return {}
+    except (ValueError, OSError) as e:
+        # ValueError 覆盖 JSONDecodeError（空文件、内容被写坏）
+        logger.warning("读取配置文件失败，按空配置处理: %r" % (e,))
+        return {}
 
 def _safe_print(text):
     """安全打印：Windows 控制台 GBK 编码遇到 emoji 会抛异常，这里吞掉，保证主流程不中断"""
@@ -1603,7 +1615,7 @@ class AI:
 
             # 写回环境变量：同进程里后面再 new AI()、以及子进程
             # （tools/qq_watcher.py）都能直接复用，不用重复输入
-            os.environ["DEEPSEEK_API_KEY"] = api_key
+            os.putenv("DEEPSEEK_API_KEY", api_key)
             logger.info("已从弹框获取 API Key（仅本次运行有效，未写入磁盘）")
         self.model = model
         # 记下来：chat_stream 要靠它判断"能不能传服务端内置工具"

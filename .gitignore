@@ -15,3 +15,5 @@ pyautogui_raw.png
 .trae/*
 installer/*
 build_release.py
+tools/QQAI/__pycache__/*
+tools/customTool/office/__pycache__/*

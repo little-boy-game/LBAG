@@ -32,8 +32,14 @@ MIN_PYTHON = (3, 10)              # 要求的最低 Python 版本
 
 # 自检时必须能 import 的关键模块（第三方 + 项目自身）
 SELFCHECK_IMPORTS = [
-    "openai", "webview", "babel", "filetype", "pyautogui",
+    # 启动必需：这些在 AI.py / main.pyw 顶层 import，缺了程序直接起不来
+    "openai", "webview", "babel", "filetype", "pyautogui", "filelock", "requests",
+    # 其余运行时依赖
     "mcp", "napcat", "GreatLogger", "sys_lang", "PIL",
+    # office MCP 服务（独立子进程），缺了办公工具会全部不可用
+    "docx", "openpyxl", "pptx", "pypdf", "odf", "olefile", "xlrd",
+    "pythoncom", "win32com",
+    # 项目自身模块：确认解压完整、无语法/循环导入问题
     "AI", "event_bus", "updateFile",
 ]
 

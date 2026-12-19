@@ -62,16 +62,22 @@ logger.info("所有库加载完成")
 def load_config():
 
     try:
-        with FileLock(CONFIG_FILE, timeout=10):
-            with open(CONFIG_FILE, "r") as f:
-                config = json.load(f)
+        # 锁 .lock 旁路文件，不能锁配置文件本身：
+        # filelock 加锁时 O_TRUNC、解锁时 unlink，直接锁会把配置清空并删掉
+        with FileLock(CONFIG_FILE + ".lock", timeout=10):
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
     except TimeoutError:
         if PopWindow.askretrycancel("超时", "读取配置文件超时，是否重试？"):
             return load_config()
         else:
             sys.exit(1)
-        
-    return config
+    except FileNotFoundError:
+        return {}
+    except (ValueError, OSError) as e:
+        # 配置内容损坏时按空配置处理，不让程序起不来
+        logger.warning("读取配置文件失败，按空配置处理: %r" % (e,))
+        return {}
 
 def language_name(code: str) -> str:
     """把语言代码转成该语言自身的名称, 如zh->中文。"""

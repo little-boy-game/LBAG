@@ -97,6 +97,10 @@ def TakeScreenshot(path : str):
     """截取桌面截图
     输出：截取后的文件内容"""
     logger.info("开始截图, 保存到: %s" % path)
+    # 目标目录可能不存在（比如 temp\ ），先建好再保存，
+    # 否则 Pillow 会直接抛 FileNotFoundError，截图功能整条挂掉
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
     img = pyautogui.screenshot()
     img.save(path)
     logger.info("截图已保存: %s" % path)
